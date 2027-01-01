@@ -1408,15 +1408,49 @@ def test_a_closure_is_held_three_frames_from_the_sound_before(server: types.Modu
         {"start": 0.34, "end": 0.6, "value": "D"},
         {"start": 0.6, "end": 0.67, "value": "B"},
         {"start": 0.67, "end": 0.72, "value": "G"},
-        {"start": 0.72, "end": 0.9, "value": "E"},
+        {"start": 0.72, "end": 0.9, "value": "X"},
+        {"start": 0.9, "end": 1.0, "value": "C"},
+        {"start": 1.0, "end": 1.02, "value": "A"},
+        {"start": 1.02, "end": 1.3, "value": "E"},
     ]
-    held = server._hold_closures(cues)
+    held = server._hold_closures(cues, [])
     assert held[1] == {"start": 0.24, "end": 0.34, "value": "A"}
-    # The B before the f/v has no spare, so the f/v takes its time from the E after it.
+    # The B before the f/v has no spare, so the f/v takes its time from the rest after it.
     assert held[3] == {"start": 0.6, "end": 0.67, "value": "B"}
     assert held[4] == {"start": 0.67, "end": 0.77, "value": "G"}
+    # Never from the vowel after: the release stays on its sound.
+    assert held[7] == {"start": 0.97, "end": 1.02, "value": "A"}
+    assert held[8]["start"] == 1.02
     assert all(a["end"] == b["start"] for a, b in zip(held, held[1:], strict=False))
     assert cues[1]["start"] == 0.3
+
+
+def test_a_held_closure_leaves_the_vowel_peak_and_the_accent_open(
+    server: types.ModuleType,
+) -> None:
+    """A closure grown back over a vowel's loudest moment shut the syllable it followed."""
+    levels = _phrase(0.05, 0.1)  # peaks at 0.2 and 0.4
+    cues = [
+        {"start": 0.1, "end": 0.43, "value": "C"},
+        {"start": 0.43, "end": 0.45, "value": "A"},
+        {"start": 0.45, "end": 0.7, "value": "C"},
+    ]
+    # The peak at 0.41 is too near for the A to grow back, and the E after keeps its release.
+    assert server._hold_closures(cues, levels) == cues
+    wide = [
+        {"start": 0.0, "end": 0.1, "value": "D"},
+        {"start": 0.1, "end": 0.12, "value": "A"},
+        {"start": 0.12, "end": 0.4, "value": "E"},
+    ]
+    assert server._hold_closures(wide, []) == wide
+
+
+def test_sizing_keeps_the_partings_around_the_accent(server: types.ModuleType) -> None:
+    levels = _phrase(0.05, 0.1, 0.06, 0.04, 0.05)
+    cues = [{"start": 0.1, "end": 1.11, "value": "C"}]
+    shaped = server._shape_line(cues, levels)
+    assert [c["value"] for c in shaped].count("B") == 4
+    assert "D" in [c["value"] for c in shaped]
 
 
 def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:

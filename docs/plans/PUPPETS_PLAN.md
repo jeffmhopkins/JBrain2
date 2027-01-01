@@ -65,9 +65,12 @@ peaks, so it never shuts a vowel. That cut the one-mouth pairs to 19%.
 Research the owner asked for the same day (Williams' dialogue chapter, Rhubarb's own timing
 rules, JALI, lip-reading and A/V-sync studies) found sync reads by rhythm and size more than by
 which vowel shows. Three rules came of it. In each phrase (syllable peaks 0.5 s or less apart)
-the loudest quarter of the syllables pop a size up for 0.1 s at their peak (eh to ah, oo to oh)
-and the quietest 40% drop one (ah to eh, oh to oo). An m/b/p or f/v holds three frames (100 ms),
-taken from the sound before, else the one after. And the driver reads each two-frame step at
+the loudest quarter of the syllables (at least one, so a lone word pops too) go a size up for
+0.1 s at their peak (eh to ah, oo to oh). In a phrase of three or more, the quietest 40% drop
+one size (ah to eh, oh to oo). A popped ah keeps its full 0.1 s, and the partings between
+syllables are cut around it. An m/b/p or f/v holds three frames (100 ms). It takes that time
+from the sound before, staying clear of that syllable's peak, else from a rest after it. It
+never takes time from the vowel after, as Rhubarb ends a closure on its release. And the driver reads each two-frame step at
 its middle, so with its one-frame lead a painted mouth lands on its sound or up to two frames
 early, never late: read at a step's start, a mouth that began just after it showed up to a
 frame late, and viewers notice sound ahead of picture at about 45 ms.

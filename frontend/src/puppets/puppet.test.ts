@@ -128,7 +128,7 @@ describe("jb_puppet painted style", () => {
       });
       expect(first).toBeDefined();
       expect(first as number).toBeLessThanOrEqual(start);
-      expect(first as number).toBeGreaterThanOrEqual(start - 3);
+      expect(first as number).toBeGreaterThanOrEqual(start - 2);
     }
   });
 
