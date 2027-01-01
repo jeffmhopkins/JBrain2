@@ -208,7 +208,24 @@ test("a site walk that ends in a cave far under home's level skips that site", (
   assert.deepEqual(st.home, HOME.bed);
   const walk = r.step("go_to", { x: 90.5, z: 211.5 }, { site: 0 });
   r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: HOME.bed[1] - r.SITE_BELOW - 1, z: 211.5 } }, st);
-  assert.deepEqual([st.at_site, st.mines], [-1, 1]);
+  assert.deepEqual([st.at_site, st.mines, st.sites_skipped], [-1, 0, 1]);
+  // Out by the walk home first, to home's height; then the next site.
+  const out = r.decide(obs({ pos: { x: 90.5, y: 50, z: 211.5 } }), st);
+  assert.deepEqual([out.verb, out.args.y, out.cave], ["go_to", HOME.bed[1], true]);
+  r.learn(out, { status: "done", outcome: "arrived", at: { x: 100.5, y: HOME.bed[1], z: 200.5 } }, st);
+  const next = r.decide(obs(), st);
+  assert.deepEqual([next.verb, next.site], ["go_to", 1]);
+  assert.deepEqual([next.args.x, next.args.z], [r.site(HOME.bed, 1).x + 0.5, r.site(HOME.bed, 1).z + 0.5]);
+  // A cave it can't climb out of stops the run, saying so.
+  const st3 = state();
+  r.decide(obs(), st3);
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
+  for (let i = 0; i < r.CAVE_TRIES; i++) {
+    const w = r.decide(obs({ pos: { x: 90.5, y: 40, z: 211.5 } }), st3);
+    assert.equal(w.cave, true);
+    r.learn(w, { status: "failed", outcome: "stuck", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
+  }
+  assert.match(r.decide(obs({ pos: { x: 90.5, y: 40, z: 211.5 } }), st3).why, /fell into a cave by its mine site/);
   // On ground a little lower, it mines there.
   const st2 = state();
   r.decide(obs(), st2);
