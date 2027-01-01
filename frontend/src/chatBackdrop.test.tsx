@@ -181,6 +181,39 @@ describe("useChatBackdrop", () => {
     expect(asked[0]).toBe(`/api/themes/mine-a/background/shuffle {"showing":"${PIC(1)}"}`);
   });
 
+  it("shows a new chat its view's stand-in, and asks for another once a chat takes it", async () => {
+    const asked: string[] = [];
+    let standIn = PIC(3);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        asked.push(`${String(input)} ${String(init?.body)}`);
+        const url = String(input);
+        const image = url.endsWith("/stand-in") ? standIn : url.endsWith("/pick") ? PIC(3) : null;
+        return new Response(JSON.stringify({ image_id: image }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    setOwnThemes([withPictures([PIC(1), PIC(2), PIC(3)])]);
+    setThemePref("mine-a");
+    const { result, rerender } = renderHook(({ id }) => useChatBackdrop(id, "research"), {
+      initialProps: { id: null as string | null },
+    });
+    await waitFor(() => expect(result.current?.url).toContain(PIC(3)));
+    expect(asked[0]).toBe('/api/themes/mine-a/background/stand-in {"view":"research"}');
+    // The first message saves it: the chat keeps the stand-in, and the box draws a new one.
+    standIn = PIC(1);
+    rerender({ id: "s1" });
+    expect(result.current?.url).toContain(PIC(3));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).toBe(
+      '/api/themes/mine-a/background/pick {"session_id":"s1","view":"research"}',
+    );
+    rerender({ id: null });
+    await waitFor(() => expect(result.current?.url).toContain(PIC(1)));
+  });
+
   it("reads the phone's screen in device pixels, portrait", () => {
     vi.stubGlobal("screen", { width: 915, height: 412 });
     vi.stubGlobal("devicePixelRatio", 2.625);
