@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-31
+> **Status:** Living · **Last verified:** 2027-01-01
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -3855,8 +3855,12 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
   drawings with their thinking and, for a failed one, the reason. A drawing still running when
   the screen opens is picked back up.
 
-**Edit puppet** changes whatever is on the stage, each change landing as a new draft, so a
-worse version loses nothing. Tom and Scout are locked: a line says a change makes a new
+**Edit puppet** changes whatever is on the stage. A puppet is saved or modified (owner,
+2027-01-01: "I save to current puppet or as a new puppet"): a change leaves it **Modified**
+(an amber chip on its name, an amber dot on its tile, one tile per puppet), with an amber-edged
+card: **Save** (violet) writes the change over the puppet, **Save as new…** asks a name in the
+shared dialog and makes a second puppet, **Try again** and **Discard**. A change to a modified
+puppet replaces its change; opening a modified puppet shows its change. Tom and Scout are locked: a line says a change makes a new
 puppet, and name, voice and delete do not show.
 
 - The stage, then the name row and **Say something**, as a draft's.
@@ -3881,7 +3885,6 @@ puppet, and name, voice and delete do not show.
   words in mono as it works, since the models swap on the GPU, with **Stop** while it runs
   (owner, 2026-12-31: "an option to auto-generate a voice"). **Record a voice** opens the
   same Add a voice sheet and gives the saved voice to the puppet.
-- **Versions**: pills, v1 first draft, then each change by its words; a tap shows one.
 - **Delete**, full width in rose, asks in the shared confirm dialog.
 - Each puppet is inlined under a key of its own wherever it shows (stage, strips, the still
   mouth), so no two parts on the screen share an id.
