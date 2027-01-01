@@ -1154,7 +1154,7 @@ export const lookArgs = (raw) => {
  * nearest compass axis it faces, `behind` back, `side` to each side. */
 export const lookBox = (pos, dir, a) => {
   const fx = Math.floor(pos.x);
-  const fy = Math.floor(pos.y);
+  const fy = feetY(pos.y);
   const fz = Math.floor(pos.z);
   const alongX = Math.abs(dir.x) >= Math.abs(dir.z);
   const sign = (alongX ? dir.x : dir.z) >= 0 ? 1 : -1;
@@ -1756,7 +1756,7 @@ export const facing = (view) => {
 /** The blocks to place into, best first: ahead of the bot and then its right, left and
  * behind, or one given spot next to it. */
 export const placeSpot = (pos, view, at) => {
-  const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
+  const here = { x: Math.floor(pos.x), y: feetY(pos.y), z: Math.floor(pos.z) };
   if (at === "ahead") {
     const i = CARDINAL.indexOf(facing(view));
     const spots = [0, 1, 3, 2].map((k) => {

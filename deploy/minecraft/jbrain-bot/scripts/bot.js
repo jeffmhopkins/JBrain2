@@ -1001,7 +1001,7 @@ const holeUpTask = (b, tick) => {
   // routine goes back to the bed rather than send this again to fail the same way.
   const unstarted = (b) => {
     if (s.phase !== "dig" && s.phase !== "sink") return;
-    if (Math.floor(b.location.y + 0.01) > plan.cover.y) hole = undefined;
+    if (R.feetY(b.location.y) > plan.cover.y) hole = undefined;
   };
   const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
   const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
@@ -2439,7 +2439,7 @@ const sealedIn = (b) => {
   if (!hole || hole.dim !== b.dimension.id) return false;
   const p = b.location;
   const { bottom, cover } = hole.plan;
-  return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && Math.floor(p.y + 0.01) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
+  return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && R.feetY(p.y) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
 };
 
 /** Rock just over the bot's head (a mine, a cave, its hole): the few blocks above it,
@@ -2447,7 +2447,7 @@ const sealedIn = (b) => {
 const underground = (b) => {
   try {
     const p = b.location;
-    const head = Math.floor(p.y + 0.01) + 2;
+    const head = R.feetY(p.y) + 2;
     for (let dy = 0; dy < R.ROCK_ABOVE; dy++) {
       const id = b.dimension.getBlock({ x: Math.floor(p.x), y: head + dy, z: Math.floor(p.z) })?.typeId;
       if (R.isRock(id)) return true;

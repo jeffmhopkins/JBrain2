@@ -1149,6 +1149,8 @@ test("on mud (its feet 0.875 up the block), a hole and a climb are planned from 
   assert.deepEqual(plan.shaft[0], { x: 0, y: 64, z: 0 });
   const step = (x, y, z) => (y <= 64 || (x === 1 && y <= 65) ? "minecraft:mud" : "minecraft:air");
   assert.deepEqual(r.climbPlan({ x: 0.5, y: 64.875, z: 0.5 }, { x: 16, y: 66, z: 0 }, step).blocks, [{ x: 0, y: 67, z: 0 }, { x: 1, y: 66, z: 0 }, { x: 1, y: 67, z: 0 }]);
+  // A place ahead is at its feet' level over the mud, not in it.
+  assert.equal(r.placeSpot({ x: 0.5, y: 64.875, z: 0.5 }, { x: 0, y: 0, z: -1 }, "ahead").spot.y, 65);
   // Half high (a slab): still the block its feet are in.
   assert.equal(r.feetY(64.5), 64);
 });
