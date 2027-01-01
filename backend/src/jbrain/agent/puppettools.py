@@ -87,7 +87,10 @@ def _line(puppet: puppets.Puppet, *, kind: str, prompt: str = "") -> str:
 
 
 def _stored_line(p: StoredPuppet) -> str:
-    return _line(p.puppet, kind="kept" if p.kept else "draft", prompt=p.prompt)
+    kind = "kept" if p.kept else "draft"
+    if p.parent:
+        kind = f"an unsaved change to {p.parent}; keep saves it over that puppet"
+    return _line(p.puppet, kind=kind, prompt=p.prompt)
 
 
 _USE = (
@@ -217,11 +220,17 @@ def build_puppet_handlers(
         if keep:
             if wanted in puppets.builtins() and not looking:
                 return f"{puppets.builtins()[wanted].name} is built in and always kept."
-            kept = (
-                await saved.update(ctx.session, wanted, kept=True)
-                if puppets.is_saved_id(wanted)
-                else None
-            )
+            change = await saved.get(ctx.session, wanted) if puppets.is_saved_id(wanted) else None
+            # Keeping a change saves it over the puppet it changes, as the screen's Save does.
+            if change is not None and change.parent:
+                kept = await saved.save_over(ctx.session, wanted)
+                wanted = change.parent
+            else:
+                kept = (
+                    await saved.update(ctx.session, wanted, kept=True)
+                    if change is not None
+                    else None
+                )
             if kept is None and wanted not in puppets.builtins():
                 return f"There is no saved puppet {wanted!r} to keep; nothing was changed."
             if not looking and kept is not None:
@@ -295,7 +304,7 @@ def build_puppet_handlers(
             return PuppetLimit.sentence()
         try:
             drawn = await draw(router, words, base=base)
-            stored = await saved.add_draft(ctx.session, drawn, words)
+            stored = await saved.add_draft(ctx.session, drawn, words, change_of=start or None)
         except (DrawError, PuppetLimit) as exc:
             return f"{exc} Nothing was saved."
         except Exception as exc:  # noqa: BLE001 - the router's typed refusals and faults alike

@@ -9121,6 +9121,8 @@ export interface Puppet {
   seed: number;
   kept: boolean;
   locked: boolean;
+  /** The puppet this draft is a change to, not saved yet: that puppet shows as Modified. */
+  change_of?: string | null;
 }
 
 /** How a puppet is made: drawn as SVG by the language model, or painted by the image model
@@ -11897,9 +11899,17 @@ export const api = {
     }
   },
 
+  /** Save a change over the puppet it changes; the answer is that puppet, same id. */
+  async puppetSave(id: string): Promise<Puppet> {
+    const response = await request(`/api/puppets/${encodeURIComponent(id)}/save`, {
+      method: "POST",
+    });
+    return (await response.json()) as Puppet;
+  },
+
   async puppetUpdate(
     id: string,
-    change: { name?: string; kept?: boolean; voice?: string },
+    change: { name?: string; kept?: boolean; voice?: string; detach?: boolean },
   ): Promise<Puppet> {
     const response = await request(
       `/api/puppets/${encodeURIComponent(id)}`,

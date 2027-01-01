@@ -52,6 +52,8 @@ const POLL_MS = 1500;
 const POLL_MISSES = 8;
 const SAY_MAX = 300;
 const CHANGE_MAX = 500;
+// The box's puppets.NAME_MAX.
+const NAME_MAX = 40;
 // What the screen keeps of a drawing's thinking, as the box's own tail does.
 const THINKING_MAX = 6000;
 const LIVE_RETRY_MS = 1000;
@@ -185,6 +187,8 @@ export function PuppetsScreen() {
   const [naming, setNaming] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [keeping, setKeeping] = useState(false);
+  // Save as new's name while it is asked for.
+  const [savingAs, setSavingAs] = useState<string | null>(null);
   // The drawing's work as it happens: the model's thinking and how much it has written.
   const [work, setWork] = useState<{ thinking: string; written: number } | null>(null);
   // The picture the box is painting now, shown on the stage in place of the old puppet.
@@ -275,10 +279,14 @@ export function PuppetsScreen() {
 
   function pick(p: Puppet) {
     stop();
-    setFresh(null);
     setFreshAsk(null);
     setChange("");
     setCurrent(p);
+    // A puppet with a change not saved yet is shown modified, until it is saved or discarded
+    // (owner, 2027-01-01: "a puppet is either saved or modified").
+    const change = drafts.find((d) => d.change_of === p.id);
+    setFresh(change ?? null);
+    if (change) setFreshAsk(askOf(change.id, photos.current));
   }
 
   function showDraft(p: Puppet) {
@@ -482,11 +490,17 @@ export function PuppetsScreen() {
     return isPainted(p.svg) ? "picture" : "drawing";
   }
 
+  /** Whether a change is made on top of a change not saved yet, which it then replaces: the
+   *  puppet stays one puppet with one change, not a pile of them. */
+  function onChange(): boolean {
+    return Boolean(fresh?.change_of);
+  }
+
   async function redraw() {
     if (!shown || !change.trim()) return;
     const words = change;
     // Cleared only once a version lands: a refused or failed drawing keeps the words to retry.
-    const made = await generate({ words, from: shown.id, how: changeLook(shown) }, false);
+    const made = await generate({ words, from: shown.id, how: changeLook(shown) }, onChange());
     if (made && alive.current) setChange((c) => (c === words ? "" : c));
   }
 
@@ -495,13 +509,16 @@ export function PuppetsScreen() {
       shown !== null && mouth !== null && !mouthsOf(shown.svg, shown.key).includes(mouth);
     if (!shown || !mouth || (!gone && !mouthChange.trim())) return;
     const words = mouthChange;
-    const made = await generate({ words, from: shown.id, how: "picture", mouth }, false);
+    const made = await generate({ words, from: shown.id, how: "picture", mouth }, onChange());
     if (made && alive.current) setMouthChange((c) => (c === words ? "" : c));
   }
 
   async function moveMouth() {
     if (!shown || !moveTo) return;
-    const made = await generate({ words: "", from: shown.id, how: "picture", area: moveTo }, false);
+    const made = await generate(
+      { words: "", from: shown.id, how: "picture", area: moveTo },
+      onChange(),
+    );
     if (made && alive.current) {
       setMoving(false);
       setMoveTo(null);
@@ -552,6 +569,63 @@ export function PuppetsScreen() {
       if (alive.current) setError(errorText(err, "That puppet wasn't saved."));
     } finally {
       if (alive.current) setKeeping(false);
+    }
+  }
+
+  /** Save: the change written over the puppet it changes, which keeps its id. */
+  async function saveOver(change: Puppet) {
+    if (keeping) return;
+    setKeeping(true);
+    try {
+      const out = await api.puppetSave(change.id);
+      if (!alive.current) return;
+      setSaved((list) =>
+        list.some((x) => x.id === out.id)
+          ? list.map((x) => (x.id === out.id ? out : x))
+          : [...list, out],
+      );
+      setDrafts((list) => list.filter((d) => d.id !== change.id && d.id !== out.id));
+      setCurrent(out);
+      setFresh(null);
+      setFreshAsk(null);
+    } catch (err) {
+      if (alive.current) setError(errorText(err, "The change wasn't saved."));
+    } finally {
+      if (alive.current) setKeeping(false);
+    }
+  }
+
+  /** Save as new: the change becomes a puppet of its own, and the one it changed stays. */
+  async function saveAsNew(change: Puppet, name: string) {
+    if (keeping) return;
+    setKeeping(true);
+    try {
+      const out = await api.puppetUpdate(change.id, { kept: true, detach: true, name });
+      if (!alive.current) return;
+      setSaved((list) => [...list.filter((x) => x.id !== out.id), out]);
+      setDrafts((list) => list.filter((d) => d.id !== out.id));
+      setCurrent(out);
+      setFresh(null);
+      setFreshAsk(null);
+    } catch (err) {
+      if (alive.current) setError(errorText(err, "The new puppet wasn't saved."));
+    } finally {
+      if (alive.current) setKeeping(false);
+    }
+  }
+
+  /** Discard: the change thrown away, the puppet back as it was saved. */
+  async function discard(change: Puppet) {
+    try {
+      await api.puppetDelete(change.id);
+      if (!alive.current) return;
+      setDrafts((list) => list.filter((d) => d.id !== change.id));
+      const was = [...saved, ...drafts].find((x) => x.id === change.change_of);
+      setFresh(null);
+      setFreshAsk(null);
+      if (was) setCurrent(was);
+    } catch (err) {
+      if (alive.current) setError(errorText(err, "The change wasn't thrown away."));
     }
   }
 
@@ -706,21 +780,6 @@ export function PuppetsScreen() {
     }
   }
 
-  /** The versions of the shown puppet the screen knows: each one it was changed from, back to
-   *  the first, then the changes made from it. */
-  function versionsOf(p: Puppet): Puppet[] {
-    const all = [...saved, ...drafts];
-    const byId = new Map(all.map((x) => [x.id, x]));
-    const chain = [p];
-    for (let at = baseOf(p.id); at && chain.length < 12; at = baseOf(at)) {
-      const back = byId.get(at);
-      if (!back || chain.includes(back)) break;
-      chain.unshift(back);
-    }
-    const later = all.filter((x) => baseOf(x.id) === p.id && !chain.includes(x));
-    return [...chain, ...later];
-  }
-
   const talking = said !== null;
   const greeting = shown ? `Hi, I'm ${shown.name}.` : "";
   const paintedShown = shown !== null && isPainted(shown.svg);
@@ -737,7 +796,11 @@ export function PuppetsScreen() {
         : CLAY_MOUTHS
       : [];
   const missing = mouth !== null && !mouths.includes(mouth);
-  const versions = shown ? versionsOf(shown) : [];
+  // The puppet the shown drawing is a change to, not saved yet: that puppet is Modified.
+  const changed = fresh?.change_of
+    ? ([...saved, ...drafts].find((x) => x.id === fresh.change_of) ?? null)
+    : null;
+  const newDrafts = drafts.filter((d) => !d.change_of);
   const retry = fresh ? retryOf(fresh) : null;
   const canGenerate = !drawing && (prompt.trim() !== "" || (photo !== null && mode !== "drawing"));
   // The mock's idle New tab shows only who is on stage; a draft brings its name, play and Say.
@@ -798,7 +861,11 @@ export function PuppetsScreen() {
       <div className="pup-row">
         <span className="pup-name">{shown.name}</span>
         {!shown.kept ? (
-          <span className="pup-chip pup-chip-new">New</span>
+          changed ? (
+            <span className="pup-chip pup-chip-changed">Modified</span>
+          ) : (
+            <span className="pup-chip pup-chip-new">New</span>
+          )
         ) : (
           shown.locked && (
             <span className="pup-chip">
@@ -857,6 +924,79 @@ export function PuppetsScreen() {
     </div>
   );
 
+  const saveCard = fresh && changed && !drawing && (
+    <div className="pup-save-card">
+      <span>
+        {`You changed ${changed.name}${fresh.prompt ? `: "${clip(fresh.prompt)}"` : ""}. `}
+        Save it to {changed.name}, or save it as a new puppet.
+      </span>
+      <div className="pup-actions">
+        <button
+          type="button"
+          className="pup-accent"
+          disabled={keeping}
+          onClick={() => void saveOver(fresh)}
+        >
+          <CheckIcon size={18} />
+          Save
+        </button>
+        <button
+          type="button"
+          className="pup-ghost"
+          disabled={keeping}
+          onClick={() => setSavingAs(`${changed.name} 2`.slice(0, NAME_MAX))}
+        >
+          Save as new…
+        </button>
+      </div>
+      <span className="pup-hint">{`Save overwrites ${changed.name} with this change.`}</span>
+      <div className="pup-actions">
+        <button
+          type="button"
+          className="pup-ghost"
+          disabled={keeping || !retry}
+          onClick={() => retry && void generate(retry)}
+        >
+          <RefreshIcon size={18} />
+          Try again
+        </button>
+        <button
+          type="button"
+          className="pup-ghost"
+          disabled={keeping}
+          onClick={() => void discard(fresh)}
+        >
+          Discard
+        </button>
+      </div>
+      {savingAs !== null && (
+        <Dialog
+          title="Save as a new puppet"
+          tone="primary"
+          confirmLabel="Save"
+          confirmDisabled={!savingAs.trim() || keeping}
+          onCancel={() => setSavingAs(null)}
+          onConfirm={() => {
+            const name = savingAs.trim();
+            setSavingAs(null);
+            void saveAsNew(fresh, name);
+          }}
+        >
+          <p>{`${changed.name} stays as it was. The new puppet gets this look and its voice.`}</p>
+          <input
+            type="text"
+            className="pup-name-input"
+            value={savingAs}
+            maxLength={NAME_MAX}
+            aria-label="The new puppet's name"
+            onChange={(e) => setSavingAs(e.target.value)}
+          />
+        </Dialog>
+      )}
+    </div>
+  );
+  const choices = changed ? saveCard : keepRow;
+
   const thinking = work && (drawing || work.thinking) && <Thinking work={work} drawing={drawing} />;
   const alert = error && (
     <p className="pup-error" role="alert">
@@ -878,7 +1018,8 @@ export function PuppetsScreen() {
           <span className="pup-label">Saved puppets</span>
           <div className="pup-strip">
             {saved.map((p) => {
-              const on = !fresh && current?.id === p.id;
+              const on = (!fresh || fresh.change_of === p.id) && current?.id === p.id;
+              const modified = drafts.some((d) => d.change_of === p.id);
               return (
                 <button
                   key={p.id}
@@ -888,6 +1029,7 @@ export function PuppetsScreen() {
                   onClick={() => pick(p)}
                 >
                   <Thumb puppet={p} />
+                  {modified && <i className="pup-changed" aria-label="modified" />}
                   <span>{p.name}</span>
                 </button>
               );
@@ -919,7 +1061,7 @@ export function PuppetsScreen() {
         <>
           {stage}
           {!idleNew && talk}
-          {keepRow}
+          {choices}
           {fresh && !drawing && (
             <button type="button" className="pup-row-link" onClick={() => setTab("edit")}>
               <PencilIcon size={18} />
@@ -1053,11 +1195,11 @@ export function PuppetsScreen() {
             {drawing ? "Working" : "Generate"}
           </button>
 
-          {drafts.length > 0 && (
+          {newDrafts.length > 0 && (
             <div className="pup-field">
               <span className="pup-label">Today's drafts, not kept yet</span>
               <div className="pup-strip">
-                {drafts.map((p) => (
+                {newDrafts.map((p) => (
                   <button
                     key={p.id}
                     type="button"
@@ -1125,7 +1267,7 @@ export function PuppetsScreen() {
           )}
           {stage}
           {talk}
-          {keepRow}
+          {choices}
           {thinking}
           {alert}
 
@@ -1280,7 +1422,7 @@ export function PuppetsScreen() {
                   id="pup-name"
                   type="text"
                   value={naming}
-                  maxLength={40}
+                  maxLength={NAME_MAX}
                   onChange={(e) => setNaming(e.target.value)}
                   onBlur={() => void rename(shown, naming)}
                 />
@@ -1334,26 +1476,6 @@ export function PuppetsScreen() {
                     <MicIcon size={16} /> Record a voice
                   </button>
                 )}
-              </div>
-            </div>
-          )}
-
-          {versions.length > 1 && shown && (
-            <div className="pup-field">
-              <span className="pup-label">Versions</span>
-              <div className="pup-versions">
-                {versions.map((p, i) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={p.id === shown.id ? "on" : undefined}
-                    aria-pressed={p.id === shown.id}
-                    onClick={() => (p.kept ? pick(p) : showDraft(p))}
-                  >
-                    v{i + 1} {i === 0 ? "first draft" : clip(p.prompt)}
-                    {p.kept ? "" : " · draft"}
-                  </button>
-                ))}
               </div>
             </div>
           )}
