@@ -36,6 +36,7 @@ import httpx
 import structlog
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, ImageStat
 
+from jbrain import model_calls
 from jbrain.agent.grounding import GroundingError, parse_grounding, to_pixels
 from jbrain.llm import LlmError, LlmImage
 from jbrain.video import puppets
@@ -432,6 +433,10 @@ def head_pictures(look: Look, *, screen: bool, blink: bool = True) -> int:
 # the standard one (owner's pick, 2027-01-01). Side by side on the box, the 9B held a shrug's
 # palms up where the 4B made fists, and its mouths read clearer, for about twice the time an
 # edit (38 s to 17 s for one picture). A puppet is painted once, so the wait is paid once.
+# What a puppet's render is for, as Box vitals says it.
+PAINTING = "Painting a puppet"
+
+
 class OnHd:
     """The image renderer with each puppet step asked of the high-def model when the renderer
     can run it (`resolved`), and of its default otherwise, so a box without the 9B still
@@ -475,14 +480,17 @@ class OnHd:
             self._tell(step, steps)
 
         model = self._model(kind)
-        try:
-            out = await call(model=model, on_progress=ticked, **kw)
-        except NoRoomError:
-            if model is None:
-                raise
-            # The 9B wants room the warm language model may hold; the 4B fits beside it.
-            self._standard = True
-            out = await call(model=None, on_progress=ticked, **kw)
+        # Every puppet picture passes here, so Box vitals names each render once for all of
+        # them (`model_calls.RENDER`).
+        with model_calls.about(purpose=PAINTING):
+            try:
+                out = await call(model=model, on_progress=ticked, **kw)
+            except NoRoomError:
+                if model is None:
+                    raise
+                # The 9B wants room the warm language model may hold; the 4B fits beside it.
+                self._standard = True
+                out = await call(model=None, on_progress=ticked, **kw)
         self.done += 1
         self._tell(0, 0)
         return out
