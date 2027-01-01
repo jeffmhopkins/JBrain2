@@ -148,7 +148,22 @@ test("without a pickaxe it takes one from its chest or makes one", () => {
     r.learn(s, { status: "failed", outcome: "none in reach" }, st);
   }
   assert.equal(st.fails, 0);
+  // None by home: out on a line to trees, a few legs a day, and what's found there is cut
+  // there, not walked home first.
+  const out = r.decide(woodless, st);
+  assert.deepEqual([out.verb, out.wood_roam], ["go_to", true]);
+  r.learn(out, { status: "done", outcome: "arrived" }, st);
+  const away = { ...woodless, pos: { x: woodless.pos.x - r.WOOD_ROAM, y: 64, z: woodless.pos.z } };
+  assert.deepEqual(r.decide(away, st).args, { block: "oak_log", count: 2 });
+  st.wood_roams = r.PICK_WOOD_ROAMS;
+  assert.equal(r.decide(woodless, st).verb, "collect");
+  st.wood_tried = [...r.WOODS];
   assert.equal(r.decide(woodless, st).verb, "stop");
+  // A night's sleep: tomorrow's legs.
+  r.learn(r.step("sleep"), { status: "done" }, st);
+  assert.equal(st.wood_roams, 0);
+  st.wood_tried = [...r.WOODS];
+  st.armor_done = true;
   // With no cobblestone, a wooden one: three more planks for its head first.
   const bareTable = { ...HOME, table: HOME.bed };
   assert.deepEqual(r.decide(obs({ home: bareTable, inv: { stick: 2, oak_planks: 3 } }), st).args, { item: "wooden_pickaxe", count: 1 });

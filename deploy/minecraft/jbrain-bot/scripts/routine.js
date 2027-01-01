@@ -265,8 +265,9 @@ export const pickaxeStep = (obs, inv, st) => {
   if (sticks >= 2 && !home.table && planks >= 4) return step("craft", { item: "crafting_table", count: 1 }, tag);
   const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
   if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
-  const look = WOODS.find((w) => !st.wood_tried.includes(w));
-  return look ? step("collect", { block: `${look}_log`, count: 2 }, tag) : null;
+  // No tree by home: out along a line to look, a few legs a day. Trial 54 (2027-01-01, a
+  // new world) wore out its first pickaxe with every kind looked for by home, and stopped.
+  return woodLook(obs, st, tag, false, PICK_WOOD_ROAMS);
 };
 
 export const phase = (tick) => {
@@ -632,6 +633,8 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
 // is passed unseen, a quarter round when one can't be walked.
 export const WOOD_ROAMS = 16;
 export const WOOD_ROAM = 64;
+// With a home: out and back by dusk, from legs walked a day.
+export const PICK_WOOD_ROAMS = 4;
 // West, then a quarter round each time the way is shut: north, east, south.
 const WOOD_HEADINGS = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 
@@ -639,11 +642,11 @@ const WOOD_HEADINGS = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 const outToday = (st) => st.shear_tries >= SHEAR_TRIES || (st.wood_roams ?? 0) >= WOOD_ROAMS;
 
 /** The next kind of log to look for near; each kind looked for, a walk on to look again. */
-const woodLook = (obs, st, tag, windingDown = false) => {
+const woodLook = (obs, st, tag, windingDown = false, roams = WOOD_ROAMS) => {
   const look = WOODS.find((w) => !st.wood_tried.includes(w));
   if (look) return step("collect", { block: `${look}_log`, count: 2 }, tag);
   const pos = obs.pos ?? {};
-  if ((st.wood_roams ?? 0) >= WOOD_ROAMS || pos.x === undefined) return null;
+  if ((st.wood_roams ?? 0) >= roams || pos.x === undefined) return null;
   // Never walked off in the dark, nor as the run winds down.
   if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
   const [dx, dz] = WOOD_HEADINGS[(st.wood_heading ?? 0) % 4];
@@ -891,8 +894,10 @@ export const decide = (obs, st, windingDown = false) => {
       // At its table already, a walk from home's pickaxe step's own making: crafted there.
       // Trial 54 (2027-01-01, a new world) went to its table six blocks from the bed, was
       // sent home from it, and back, twelve times.
+      // And out on its line to trees, what it finds there is cut there.
       const here = chests && left.length ? null : pickaxeStep(obs, inv, st);
-      return here?.verb === "craft" ? here : goHome;
+      const there = here && (here.verb === "craft" || here.verb === "collect" || here.wood_roam);
+      return there ? here : goHome;
     }
     if (chests && left.length) return step("withdraw", { item: left[0], count: PICKAXES.includes(left[0]) ? 1 : 3 });
     // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
@@ -1235,6 +1240,7 @@ export const learn = (s, answer, st) => {
     st.armor_asked = [];
     st.armor_placed = [];
     st.wood_tried = [];
+    st.wood_roams = 0;
     st.wood_placed = false;
     st.upgrade_tried = false;
     st.rest_done = false;
@@ -1261,6 +1267,7 @@ export const learn = (s, answer, st) => {
       st.armor_asked = [];
       st.armor_placed = [];
       st.wood_tried = [];
+      st.wood_roams = 0;
       st.wood_placed = false;
       st.upgrade_tried = false;
       st.rest_done = false;

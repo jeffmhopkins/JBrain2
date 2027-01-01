@@ -1450,6 +1450,10 @@ sleep in a bed at all.
     Trial 54 made and placed its bed within minutes, then walked between its bed and its
     table six blocks off twelve times: the pickaxe step sent it to the table, and away
     from home the day's steps sent it back. A pickaxe craft at the table now happens there.
+    Then it mined, wore out its first pickaxe, found every kind of tree by home looked
+    for, and stopped with "no pickaxe, and nothing to make one with". A homed bot now
+    walks the straight tree line too for a pickaxe's wood, four 64-block legs a day,
+    cutting what it finds out there, and the legs come back with each night's sleep.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
