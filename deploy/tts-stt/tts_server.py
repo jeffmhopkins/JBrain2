@@ -1645,6 +1645,7 @@ MOUTH_PART_S = 0.11
 # What an open shape keeps either side of a parting B: two frames, the driver's shortest hold.
 MOUTH_PART_KEEP_S = 0.07
 MOUTH_PART_NEAR_S = 0.06
+MOUTH_PART_MARGIN_S = 0.03
 MOUTH_OPEN_SHAPES = frozenset("CDEFH")
 # What a read that never moved looks like (`_held`).
 MOUTH_HELD_S = 1.0
@@ -1877,22 +1878,28 @@ def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
     return out
 
 
-def _grow_parting(out: list[dict[str, Any]], at: int) -> None:
+def _grow_parting(out: list[dict[str, Any]], at: int, lo: float, hi: float) -> bool:
     """Grow the short B at `out[at]`, between two open shapes, to MOUTH_PART_S from their
-    spare, half from each, as far as each keeps MOUTH_PART_KEEP_S."""
+    spare, as far as each keeps MOUTH_PART_KEEP_S and the B stays inside `lo`..`hi`. Whether
+    the B is a parting now."""
     if at == 0 or at == len(out) - 1:
-        return
+        return False
     prev, cue, nxt = out[at - 1], out[at], out[at + 1]
     need = MOUTH_PART_S - (cue["end"] - cue["start"])
-    if need <= 0 or prev["value"] not in MOUTH_OPEN_SHAPES or nxt["value"] not in MOUTH_OPEN_SHAPES:
-        return
-    before = min(need / 2, max(0.0, prev["end"] - prev["start"] - MOUTH_PART_KEEP_S))
-    after = min(need - before, max(0.0, nxt["end"] - nxt["start"] - MOUTH_PART_KEEP_S))
-    before = min(need - after, max(0.0, prev["end"] - prev["start"] - MOUTH_PART_KEEP_S))
-    if before + after < need - 1e-6:
-        return
+    if need <= 0:
+        return True
+    if prev["value"] not in MOUTH_OPEN_SHAPES or nxt["value"] not in MOUTH_OPEN_SHAPES:
+        return False
+    room_before = max(0.0, min(prev["end"] - prev["start"] - MOUTH_PART_KEEP_S, cue["start"] - lo))
+    room_after = max(0.0, min(nxt["end"] - nxt["start"] - MOUTH_PART_KEEP_S, hi - cue["end"]))
+    if room_before + room_after < need - 1e-6:
+        return False
+    before = min(need / 2, room_before)
+    after = min(need - before, room_after)
+    before = need - after
     cue["start"] = prev["end"] = round(cue["start"] - before, 3)
     cue["end"] = nxt["start"] = round(cue["end"] + after, 3)
+    return True
 
 
 def _look(value: str) -> str:
@@ -1900,7 +1907,8 @@ def _look(value: str) -> str:
 
 
 def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
-    """`cues` with a B at the dip between two neighboring syllables that one open shape spans."""
+    """`cues` with a B at the dip between two neighboring syllables that one open shape spans.
+    A parting stays MOUTH_PART_MARGIN_S clear of both peaks, so it never shuts a vowel."""
     peaks = _peak_windows(levels) if levels else []
     gap = MOUTH_PART_GAP_S * CED_RATE / MOUTH_HOP
     dips: list[tuple[float, float, float]] = []
@@ -1914,20 +1922,25 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
     out = [dict(c) for c in cues]
     half = MOUTH_PART_S / 2
     for first, dip, second in dips:
-        # Rhubarb's own B lands near the dip more often than on it.
-        reach = MOUTH_PART_NEAR_S
+        lo_bound, hi_bound = first + MOUTH_PART_MARGIN_S, second - MOUTH_PART_MARGIN_S
+        if hi_bound - lo_bound < MOUTH_PART_S:
+            continue
+        # Rhubarb's own B between the peaks, the one nearest the dip, grows first.
         near = [
             i
             for i, c in enumerate(out)
-            if c["value"] == "B" and c["start"] - reach <= dip < c["end"] + reach
+            if c["value"] == "B"
+            and c["start"] >= lo_bound - 1e-6
+            and c["end"] <= hi_bound + 1e-6
+            and abs((c["start"] + c["end"]) / 2 - dip) <= MOUTH_PART_NEAR_S
         ]
         if near:
-            _grow_parting(out, near[0])
-            continue
-        at = next((i for i, c in enumerate(out) if c["start"] <= dip < c["end"]), None)
-        if at is None:
-            continue
-        if out[at]["value"] not in MOUTH_OPEN_SHAPES:
+            best = min(near, key=lambda i: abs((out[i]["start"] + out[i]["end"]) / 2 - dip))
+            if _grow_parting(out, best, lo_bound, hi_bound):
+                continue
+        mid = min(max(dip, lo_bound + half), hi_bound - half)
+        at = next((i for i, c in enumerate(out) if c["start"] <= mid < c["end"]), None)
+        if at is None or out[at]["value"] not in MOUTH_OPEN_SHAPES:
             continue
         # Only where the mouth would not change between the peaks: the run of cues that
         # look alike around the dip (C and H are one mouth) spans both.
@@ -1940,7 +1953,7 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
         if out[lo_i]["start"] > first or out[hi_i]["end"] <= second:
             continue
         cue = out[at]
-        lo, hi = round(dip - half, 3), round(dip + half, 3)
+        lo, hi = round(mid - half, 3), round(mid + half, 3)
         # The open shape keeps a hold on both sides, else the B would swallow a syllable's
         # own mouth.
         if lo - cue["start"] < MOUTH_PART_KEEP_S or cue["end"] - hi < MOUTH_PART_KEEP_S:
