@@ -360,7 +360,11 @@ test("place refuses fire, explosives and buckets, and never touches what it didn
   // Ahead, then right, left and behind.
   assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: -1 }, "ahead"), {
     spot: { x: 0, y: 64, z: -1 },
-    spots: [{ x: 0, y: 64, z: -1 }, { x: 1, y: 64, z: 0 }, { x: -1, y: 64, z: 0 }, { x: 0, y: 64, z: 1 }],
+    // Then a step down, the same way round (the top of a slope).
+    spots: [
+      { x: 0, y: 64, z: -1 }, { x: 1, y: 64, z: 0 }, { x: -1, y: 64, z: 0 }, { x: 0, y: 64, z: 1 },
+      { x: 0, y: 63, z: -1 }, { x: 1, y: 63, z: 0 }, { x: -1, y: 63, z: 0 }, { x: 0, y: 63, z: 1 },
+    ],
   });
   assert.deepEqual(r.placeSpot(pos, { x: 0.9, y: 0, z: 0.1 }, "ahead").spot, { x: 1, y: 64, z: 0 });
   assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 1, y: 64, z: 1 }), {
