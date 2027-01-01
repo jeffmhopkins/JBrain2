@@ -938,6 +938,10 @@ sleep in a bed at all.
     another), else the nearest. The pack finds the spot when the routine plans, and
     a home with no chest gets the one in the pack. Under a dark oak canopy on 2026-12-31,
     mobs killed it twice by day and a creeper took the bed within ten minutes.
+  - **Wood past its own wall by the gate:** a `collect` whose log stands beyond the bot's
+    open wall walks out by the gate's spots first, as a `go_to` does, and from there may
+    detour. Trial 25 (2026-12-31) stood in its home with a birch five blocks off past the
+    wall, walked straight into the wall at every log, and stopped with no wood for a pickaxe.
   - **A ring of torches round the home:** once the two inner corners are lit, the morning's
     torches go on to eight spots 8 out round the bed (four sides and four corners), each
     at the bed's height or up to two steps up or down. The creepers that blew up its bed

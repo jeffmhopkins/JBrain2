@@ -1253,6 +1253,29 @@ const homeWallTask = (q, b, tick) => {
   };
 };
 
+/** A walk to `to` that crosses the bot's own open wall goes by its gate's spots first, as
+ * a go_to does; `last(far)` makes the walk from there, `far` when it came round the wall
+ * (no longer a few steps, so a detour is fine). */
+const throughGate = (b, to, last) => {
+  const rec = wallRecord();
+  const legs = rec && rec.dim === b.dimension.id && !shutBy(rec) ? R.gateLegs(rec, b.location, to) : [];
+  if (!legs.length) return last(false);
+  const leg = (p) => walker(p, (pos) => Math.hypot(pos.x - p.x, pos.z - p.z) < (p.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
+  const steps = [...legs.map(leg), last(true)];
+  let n = 0;
+  return (b, tick) => {
+    const r = steps[n](b, tick);
+    const corner = n < legs.length && legs[n].y === undefined;
+    if (n < legs.length && (r === "arrived" || (r === "stuck" && corner))) {
+      n += 1;
+      return null;
+    }
+    // Its gate itself no way through (blocked, a mob in it): every log past it is the same.
+    if (n < legs.length && r === "stuck") return "gate";
+    return r;
+  };
+};
+
 const goToTask = (q, b, tick) => {
   // Across its own wall: by the gate. Shut, it walks from outside to the gate's outer spot
   // and no further, for the routine to open it from there (a flee after dark left the bot
@@ -1376,8 +1399,15 @@ const collectTask = (q, b, tick) => {
       phase: "walk",
       target,
       // One try, straight: a block the bot can't get to is skipped, not walked at again,
-      // and a detour beside a block a few steps off is no way to reach it.
-      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1, [0], false),
+      // and a detour beside a block a few steps off is no way to reach it. Across its own
+      // wall by the gate first: trial 25 (2026-12-31) stood in its home with a tree five
+      // blocks off beyond the wall, walked straight into the wall at every log, and stopped
+      // with no wood for a pickaxe.
+      walk: throughGate(b, stand, (far) =>
+        far
+          ? walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5)
+          : walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1, [0], false),
+      ),
     });
     return null;
   };
@@ -1385,6 +1415,7 @@ const collectTask = (q, b, tick) => {
     find,
     walk(b, tick) {
       const r = s.walk(b, tick);
+      if (r === "gate") return result(b, "its gate is blocked");
       if (r === "stuck") {
         skip.add(`${s.target.x},${s.target.y},${s.target.z}`);
         s.phase = "find";
