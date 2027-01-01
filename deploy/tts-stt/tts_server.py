@@ -2043,8 +2043,8 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
         at = next((i for i, c in enumerate(out) if c["start"] <= mid < c["end"]), None)
         if at is None or out[at]["value"] not in MOUTH_OPEN_SHAPES:
             continue
-        # Only where the mouth would not change between the peaks: the run of cues that
-        # look alike around the dip (C and H are one mouth) spans both.
+        # Only where the mouth would barely change between the peaks: the run of cues that
+        # look alike around the dip (C, H and D are one open mouth) spans both.
         look = _look(out[at]["value"])
         lo_i, hi_i = at, at
         while lo_i > 0 and _look(out[lo_i - 1]["value"]) == look:
@@ -2057,17 +2057,18 @@ def _part_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str
         lo, hi = round(mid - half, 3), round(mid + half, 3)
         # Too near the edge of a cue whose run goes on (an accent's D next to it), the B
         # slides to that edge, so the mouth on the far side keeps its whole hold.
+        keep = _keep(cue) - 1e-6
         edge_lo, edge_hi = cue["end"] - MOUTH_PART_S, cue["start"] + MOUTH_PART_S
-        if cue["end"] - hi < _keep(cue) and at < hi_i:
-            if lo_bound - 1e-6 <= edge_lo and cue["end"] <= hi_bound + 1e-6:
-                lo, hi = round(edge_lo, 3), cue["end"]
-        elif lo - cue["start"] < _keep(cue) and at > lo_i:
-            if lo_bound - 1e-6 <= cue["start"] and edge_hi <= hi_bound + 1e-6:
-                lo, hi = cue["start"], round(edge_hi, 3)
+        fits_end = lo_bound - 1e-6 <= edge_lo and cue["end"] <= hi_bound + 1e-6
+        fits_start = lo_bound - 1e-6 <= cue["start"] and edge_hi <= hi_bound + 1e-6
+        if cue["end"] - hi < keep and at < hi_i and fits_end:
+            lo, hi = round(edge_lo, 3), cue["end"]
+        elif lo - cue["start"] < keep and at > lo_i and fits_start:
+            lo, hi = cue["start"], round(edge_hi, 3)
         # The open shape keeps a hold on both sides, else the B would swallow a syllable's
         # own mouth.
-        keep_lo = lo == cue["start"] or lo - cue["start"] >= _keep(cue)
-        keep_hi = hi == cue["end"] or cue["end"] - hi >= _keep(cue)
+        keep_lo = lo == cue["start"] or lo - cue["start"] >= keep
+        keep_hi = hi == cue["end"] or cue["end"] - hi >= keep
         if not (keep_lo and keep_hi):
             continue
         out[at : at + 1] = [
