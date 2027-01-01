@@ -573,9 +573,12 @@ export const bedMakeStep = (obs, st) => {
     // out eight tries by sheep it had already shorn, and stopped).
     st.shear_wait = false;
     st.shear_from = null;
+    // Each leg longer by half a lap: a spiral out, not a square walked round and round
+    // (trial 31, 2027-01-01, with the sheep near its old home all killed).
     const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
+    const far = SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2));
     st.shear_roams += 1;
-    if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * SHEEP_ROAM, z: pos.z + dz * SHEEP_ROAM }, { ...tag, roam: true });
+    if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { ...tag, roam: true });
   }
   if (st.shear_wait) {
     const tick = int(obs.time?.tick ?? 0) || 0;
