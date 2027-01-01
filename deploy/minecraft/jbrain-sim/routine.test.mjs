@@ -840,6 +840,10 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
   assert.deepEqual([r.decide(lost(NIGHT), holeless).verb, r.decide(lost(NIGHT), holeless).why], ["wait", "no hole dug tonight: waiting out the night where it is"]);
   // Sheep in sight after dark: still the wait, not a chase.
   assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT, mobs: [{ type: "sheep" }] }), holeless).verb, "wait");
+  // Wool and planks, its table a few blocks off: walked to that night for the bed.
+  const table = [107, 64, 201];
+  const bedNight = r.decide(obs({ home: null, inv: { white_wool: 3, oak_planks: 3 }, time: NIGHT, blocks: { crafting_table: table } }), holeless);
+  assert.deepEqual([bedNight.verb, bedNight.args.x], ["go_to", 107.5]);
   r.learn(r.step("respawn"), { status: "done" }, holeless);
   assert.equal(r.decide(lost(NIGHT), holeless).verb, "hole_up");
   // Its last day: a night with none stops.
