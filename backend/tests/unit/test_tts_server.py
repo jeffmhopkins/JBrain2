@@ -1199,6 +1199,35 @@ def test_a_c_near_the_edge_of_a_cue_takes_the_sliver(server: types.ModuleType) -
     assert opened[0]["start"] == 0.1
 
 
+def test_a_vowel_held_over_a_pause_between_two_words_rests_for_the_pause(
+    server: types.ModuleType,
+) -> None:
+    levels = server._levels(_pcm_wav(_tone(1600) + [0] * 4800 + _tone(1600)))
+    rested = server._rest_on_silence([{"start": 0.05, "end": 0.45, "value": "C"}], levels)
+    assert [c["value"] for c in rested] == ["C", "X", "C"]
+    assert rested[1]["start"] == pytest.approx(0.11) and rested[1]["end"] == pytest.approx(0.39)
+
+
+def test_each_peak_in_a_held_b_opens_though_the_first_split_it(server: types.ModuleType) -> None:
+    # Two peaks 0.12 s apart: the second must not see the short B the first one left.
+    levels = [(0.001, 0.05)] * 40
+    for k, rms in ((4, 0.1), (16, 0.1)):
+        levels[k] = (rms, 0.05)
+    opened = server._open_syllables([{"start": 0.0, "end": 0.3, "value": "B"}], levels)
+    assert [c["value"] for c in opened] == ["C", "B"]
+    assert opened == [
+        {"start": 0.0, "end": 0.23, "value": "C"},
+        {"start": 0.23, "end": 0.3, "value": "B"},
+    ]
+
+
+def test_room_tone_on_a_mostly_silent_line_is_no_syllable(server: types.ModuleType) -> None:
+    hum = _tone(30000, 30)  # RMS about 0.001, under the quiet floor
+    levels = server._levels(_pcm_wav(hum + _tone(1300)))
+    assert server._loud_level(levels) < server.MOUTH_QUIET_FLOOR
+    assert all(p > 1.8 for p in server._syllable_peaks(levels))
+
+
 def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:
     """A stand-in that holds one "B" over the line, as Rhubarb's word recognizer did on one of
     the owner's cloned voices, and with `-r phonetic` moves only when told to."""

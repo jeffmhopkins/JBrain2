@@ -1572,6 +1572,9 @@ MOUTH_QUIET_SHARE = 1 / 8
 MOUTH_QUIET_WINDOW = CED_RATE // 50
 MOUTH_HOP = CED_RATE // 100
 MOUTH_TRIM_S = 0.06
+# A quiet run inside a cue rests only when it is this long: shorter ones are a stop's closure
+# inside a word, which the driver would merge away anyway.
+MOUTH_PAUSE_S = 0.15
 # Rhubarb's word recognizer reads a cloned voice poorly: on that video it held B, its near-shut
 # consonant, through 47% of the loud voiced moments (the vowel at each syllable's peak), the
 # 0.8 s of "clock struck" among them, so the mouth looked shut while the voice was loudest. A
@@ -1703,14 +1706,37 @@ def _loud_level(levels: Levels) -> float:
     return ranked[int(len(ranked) * 0.9)] if ranked else 0.0
 
 
+def _quiet_bar(levels: Levels) -> float:
+    return min(MOUTH_QUIET_RMS, max(MOUTH_QUIET_FLOOR, _loud_level(levels) * MOUTH_QUIET_SHARE))
+
+
+def _said_spans(start: float, end: float, loud: list[int]) -> list[tuple[float, float]]:
+    """Where a cue from `start` to `end` is spoken, from its loud windows: a quiet run of
+    MOUTH_TRIM_S at either end, or MOUTH_PAUSE_S inside, is left out."""
+    hop, window = MOUTH_HOP / CED_RATE, MOUTH_QUIET_WINDOW / CED_RATE
+    spans = [[loud[0] * hop, loud[0] * hop + window]]
+    for k in loud[1:]:
+        if k * hop - spans[-1][1] >= MOUTH_PAUSE_S:
+            spans.append([k * hop, k * hop + window])
+        else:
+            spans[-1][1] = k * hop + window
+    if spans[0][0] - start < MOUTH_TRIM_S:
+        spans[0][0] = start
+    if end - spans[-1][1] < MOUTH_TRIM_S:
+        spans[-1][1] = end
+    return [(round(max(start, a), 3), round(min(end, b), 3)) for a, b in spans]
+
+
 def _rest_on_silence(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
     """`cues` with the quiet in each turned to a rest: a cue quiet all through rests, and a
-    quiet run of MOUTH_TRIM_S or more at its start or end is split off as a rest. A cue past
-    the readable audio, or a clip that won't read, keeps what Rhubarb said."""
+    quiet run of MOUTH_TRIM_S or more at its start or end, or MOUTH_PAUSE_S inside it (a
+    vowel Rhubarb held from one word over a pause into the next), is split off as a rest. A
+    cue past the readable audio, or a clip that won't read, keeps what Rhubarb said."""
     if not levels:
         return cues
-    quiet = min(MOUTH_QUIET_RMS, max(MOUTH_QUIET_FLOOR, _loud_level(levels) * MOUTH_QUIET_SHARE))
+    quiet = _quiet_bar(levels)
     hop, window = MOUTH_HOP / CED_RATE, MOUTH_QUIET_WINDOW / CED_RATE
+    last = len(levels) - 1
     out: list[dict[str, Any]] = []
     for cue in cues:
         start, end = cue["start"], cue["end"]
@@ -1718,29 +1744,30 @@ def _rest_on_silence(cues: list[dict[str, Any]], levels: Levels) -> list[dict[st
         if cue["value"] in "AX" or end - start <= 0 or end > len(levels) * hop + window:
             out.append(cue)
             continue
-        last = len(levels) - 1
         loud = [k for k in range(lo, max(lo + 1, hi + 1)) if levels[min(k, last)][0] >= quiet]
         if not loud:
             out.append({**cue, "value": "X"})
             continue
-        said_from = loud[0] * hop if loud[0] * hop - start >= MOUTH_TRIM_S else start
-        said_to = loud[-1] * hop + window if end - loud[-1] * hop - window >= MOUTH_TRIM_S else end
-        if said_from > start:
-            out.append({"start": start, "end": round(said_from, 3), "value": "X"})
-        out.append({**cue, "start": round(said_from, 3), "end": round(said_to, 3)})
-        if said_to < end:
-            out.append({"start": round(said_to, 3), "end": end, "value": "X"})
+        at = start
+        for a, b in _said_spans(start, end, loud):
+            if a > at:
+                out.append({"start": at, "end": a, "value": "X"})
+            out.append({**cue, "start": a, "end": b})
+            at = b
+        if at < end:
+            out.append({"start": at, "end": end, "value": "X"})
     return out
 
 
 def _syllable_peaks(levels: Levels) -> list[float]:
-    """The middle of each voiced syllable's loudest window, in seconds."""
-    floor = _loud_level(levels) * MOUTH_PEAK_SHARE
+    """The middle of each voiced syllable's loudest window, in seconds. Never under the quiet
+    bar, so a line that is mostly pause can't count its room tone."""
+    floor = max(_loud_level(levels) * MOUTH_PEAK_SHARE, _quiet_bar(levels))
     span = round(MOUTH_PEAK_SPAN_S * CED_RATE / MOUTH_HOP)
     gap = round(MOUTH_PEAK_GAP_S * CED_RATE / MOUTH_HOP)
     peaks: list[int] = []
     for k, (rms, zcr) in enumerate(levels):
-        if rms < floor or rms <= 0 or zcr > MOUTH_VOICED_ZCR:
+        if rms < floor or zcr > MOUTH_VOICED_ZCR:
             continue
         if rms < max(r for r, _ in levels[max(0, k - span) : k + span + 1]):
             continue
@@ -1753,26 +1780,33 @@ def _syllable_peaks(levels: Levels) -> list[float]:
 
 
 def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
-    """`cues` with a C over each syllable's peak that fell on a rest or a long-held B."""
-    out = [dict(c) for c in cues]
+    """`cues` with a C over each syllable's peak that fell on a rest or a long-held B. Whether
+    a B is held is read from Rhubarb's cue, before any peak split it."""
+    peaks = _syllable_peaks(levels) if levels else []
     half = MOUTH_OPEN_S / 2
-    for peak in _syllable_peaks(levels):
-        at = next((i for i, c in enumerate(out) if c["start"] <= peak < c["end"]), None)
-        if at is None:
-            continue
-        cue = out[at]
-        held_b = cue["value"] == "B" and cue["end"] - cue["start"] >= MOUTH_OPEN_B_S
-        if cue["value"] != "X" and not held_b:
-            continue
-        lo, hi = max(cue["start"], peak - half), min(cue["end"], peak + half)
-        # A sliver left either side would only flicker, so the C takes it.
-        lo = cue["start"] if lo - cue["start"] < 0.02 else round(lo, 3)
-        hi = cue["end"] if cue["end"] - hi < 0.02 else round(hi, 3)
-        parts = [{**cue, "end": lo}] if lo > cue["start"] else []
-        parts.append({"start": lo, "end": hi, "value": "C"})
-        if hi < cue["end"]:
-            parts.append({**cue, "start": hi})
-        out[at : at + 1] = parts
+    out: list[dict[str, Any]] = []
+    for cue in cues:
+        start, end = cue["start"], cue["end"]
+        held_b = cue["value"] == "B" and end - start >= MOUTH_OPEN_B_S
+        opens: list[list[float]] = []
+        if cue["value"] == "X" or held_b:
+            for peak in (p for p in peaks if start <= p < end):
+                lo, hi = max(start, peak - half), min(end, peak + half)
+                if opens and lo <= opens[-1][1] + 0.02:
+                    opens[-1][1] = hi
+                else:
+                    opens.append([lo, hi])
+        at = start
+        for lo, hi in opens:
+            # A sliver left either side would only flicker, so the C takes it.
+            lo = at if lo - at < 0.02 else round(lo, 3)
+            hi = end if end - hi < 0.02 else round(hi, 3)
+            if lo > at:
+                out.append({**cue, "start": at, "end": lo})
+            out.append({"start": lo, "end": hi, "value": "C"})
+            at = hi
+        if at < end or not opens:
+            out.append({**cue, "start": at} if opens else dict(cue))
     return out
 
 

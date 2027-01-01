@@ -48,9 +48,9 @@ The timing was right, within 50 ms of the audio on every line. The shapes were t
 Rhubarb held B, its near-shut consonant, through 47% of the syllables' loud voiced peaks, and
 the fixed silence bar rested the mouth on whole words of the voice, which speaks about 6 dB
 under Kokoro. The quiet bar now follows the line's own loud level (an eighth of it, never over
-Kokoro's 0.01). A cue that runs from a word into a pause rests only for the pause. A
+Kokoro's 0.01). A cue that runs from a word into a pause, or over one between two words, rests only for the pause. A
 syllable's peak that lands on a rest, or on a B held 0.2 s or longer, opens to C for 0.12 s
-around it. On that video this cut the peaks shown near-shut from 48% to 16%, most of the rest
+around it. On that video this cut the peaks shown near-shut from 48% to 15%, most of the rest
 being real closures. `watch_video` also says a watch can't judge lip sync: Jerv had told the
 owner the mouth was "synced to every line" from a silent 4 fps grid.
 
