@@ -602,6 +602,36 @@ export const bedMakeStep = (obs, st) => {
   return step("shear", {}, tag);
 };
 
+/** A homeless bot's first tools, from its spare hours: a table set down where it is, then
+ * a wooden sword and pickaxe, with the bed's planks kept back. Trial 37 (2027-01-01, a new
+ * world) spent three days bare-handed and died four times. Null once it has both, or no
+ * way to them. */
+export const campStep = (obs, st) => {
+  const inv = obs.inv ?? {};
+  const pos = obs.pos ?? {};
+  const sword = Object.keys(inv).some((id) => /_sword$/.test(id));
+  const pick = PICKAXES.some((p) => inv[p]);
+  if ((sword && pick) || st.bm_failed) return null;
+  const tag = { bedmake: true, wood: true };
+  const table = obs.blocks?.crafting_table ?? st.bm_table;
+  const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
+  const sticks = inv.stick ?? 0;
+  const stickNeed = (sword ? 0 : 1) + (pick ? 0 : 2);
+  const need = (table || inv.crafting_table ? 0 : 4) + (sword ? 0 : 2) + (pick ? 0 : 3) + (sticks >= stickNeed ? 0 : 2) + 3;
+  if (planks < need) {
+    const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+    if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+    const look = WOODS.find((w) => !st.wood_tried.includes(w));
+    return look ? step("collect", { block: `${look}_log`, count: 2 }, tag) : null;
+  }
+  if (!table) {
+    if (inv.crafting_table) return step("place", { block: "crafting_table", at: "ahead" }, { ...tag, station: true });
+    return step("craft", { item: "crafting_table", count: 1 }, tag);
+  }
+  if (sticks < stickNeed) return step("craft", { item: "stick", count: 4 }, tag);
+  return toBlock(table, pos, tag) ?? step("craft", { item: sword ? "wooden_pickaxe" : "wooden_sword", count: 1 }, tag);
+};
+
 const isHomeBedId = (id) => /(^|_)bed$/.test(id) && id !== "straw_bed";
 
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
@@ -618,10 +648,14 @@ const settleStep = (obs, st, windingDown = false) => {
     if (day && !windingDown && st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
       // The day's spare hours on what the bed and its table take: trial 36 (2027-01-01)
       // stood a whole day waiting for the next look, with no wood for either.
+      const tools = campStep(obs, st);
+      if (tools) return tools;
       const inv = obs.inv ?? {};
       const wood = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0) + 4 * (inv[`${w}_log`] ?? 0), 0);
       const look = WOODS.find((w) => !st.wood_tried.includes(w));
-      if (wood < BED_WOOD && look) return step("collect", { block: `${look}_log`, count: 2 }, { bedmake: true, wood: true });
+      // A table already down leaves only the bed's own 3.
+      const want = obs.blocks?.crafting_table ?? st.bm_table ? 3 : BED_WOOD;
+      if (wood < want && look) return step("collect", { block: `${look}_log`, count: 2 }, { bedmake: true, wood: true });
       return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
     }
     const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
