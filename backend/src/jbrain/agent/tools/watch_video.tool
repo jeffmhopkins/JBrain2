@@ -1,6 +1,6 @@
 ---
 name: watch_video
-version: 4
+version: 5
 permission: web
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
@@ -36,6 +36,11 @@ Watch a video yourself: a render from this chat (video_id) or one the owner atta
 that takes no clip, as the clip's pictures in order). The clip is frames only; what is said
 in the span comes with it as a timed transcript (when the box can transcribe), so you know
 the speech without hearing it.
+
+What a watch cannot show: whether a puppet's mouth matches its voice. You see no sound,
+and at these frame rates a mouth shape lasts a frame or two, so never tell the owner a
+puppet's lip sync is right. Say what you could check (the puppet on screen, its mouth
+moving while a line plays) and that the sync is theirs to judge by ear.
 
 How to watch: first the whole video at the defaults (low size, 4 fps), to find what looks
 off (a bad cut, a jump, clipped text). Then watch just a few seconds around it again at

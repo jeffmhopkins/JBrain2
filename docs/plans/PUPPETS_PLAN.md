@@ -1,6 +1,6 @@
 # Talking puppets — build plan
 
-> **Status:** In progress · **Last verified:** 2027-01-01 (a Research chat sees saved puppets) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
+> **Status:** In progress · **Last verified:** 2027-01-01 (a syllable's peak opens the mouth) · **Waves:** P0✅ P1✅ P2🟡 P3✅ P4🟡
 
 The owner wants a character that speaks the owner's narration in the videos Jerv makes, and asked
 for a puppet look over a lifelike talking head (2026-12-29: "a puppet might be the best
@@ -42,6 +42,17 @@ the owner's cloned voices the word recognizer held a "B" over all 1.5 s of "Hell
 today" (the owner's report: "Just the custom voice made in the puppet screen doesn't work").
 Pauses are rested before a read is judged, and both reads share the one budget. `/api/debug/puppets/{id}/say` reads a
 line's cues on the box without its audio.
+
+On a cloned voice the mouth often didn't match the voice ("The Keeper's Light", 2027-01-01).
+The timing was right, within 50 ms of the audio on every line. The shapes were the problem.
+Rhubarb held B, its near-shut consonant, through 47% of the syllables' loud voiced peaks, and
+the fixed silence bar rested the mouth on whole words of the voice, which speaks about 6 dB
+under Kokoro. The quiet bar now follows the line's own loud level (an eighth of it, never over
+Kokoro's 0.01). A cue that runs from a word into a pause rests only for the pause. A
+syllable's peak that lands on a rest, or on a B held 0.2 s or longer, opens to C for 0.12 s
+around it. On that video this cut the peaks shown near-shut from 48% to 16%, most of the rest
+being real closures. `watch_video` also says a watch can't judge lip sync: Jerv had told the
+owner the mouth was "synced to every line" from a silent 4 fps grid.
 
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs

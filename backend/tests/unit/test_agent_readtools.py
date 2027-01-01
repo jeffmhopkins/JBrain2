@@ -1853,10 +1853,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
         # model that sees images but takes no video.
         # v4: what it shows stays in the chat until its history is compacted.
+        # v5: a watch never vouches for a puppet's lip sync (it had, on a silent 4 fps grid).
         "watch_video.tool": (
             "watch_video",
-            4,
-            "4d56a4f479615b3a50f77b80cc5c8cf2508e440d71f051295597612ae93842e2",
+            5,
+            "c1e978b2b900e829ec498eb00e837470a4645731f6e9654fbcfc15161f703488",
         ),
         # v10: a window runs up to 120 s, "listen for a minute" passes that length, and a
         # window past the default runs in the background.
