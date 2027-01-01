@@ -1454,6 +1454,22 @@ sleep in a bed at all.
     for, and stopped with "no pickaxe, and nothing to make one with". A homed bot now
     walks the straight tree line too for a pickaxe's wood, four 64-block legs a day,
     cutting what it finds out there, and the legs come back with each night's sleep.
+    Trial 55 spawned in a mangrove swamp and most legs out stuck a few blocks in: standing
+    on mud (0.875 high) its feet read as inside the mud, so each mud block ahead was a step
+    up, and roots over the mud were walls it might not dig. Its look ahead now takes its
+    feet from a quarter block up, and mud, mangrove roots, moss and rooted dirt are natural
+    blocks it digs by hand. Rerun live from the same spot, a leg that had stuck 4 blocks
+    in went 79.
+    Trial 56 (seed 1356617376) had a home, a stone pickaxe and a furnace on day one, slept,
+    and dug four mines and 185 blocks with no deaths. Then its walk to the fourth site fell
+    25 blocks into a cave. It mined from the cave's floor and wore out its pickaxe there, a
+    creeper blast dropped it further, and its walks home were stuck. A site walk that ends
+    more than 8 blocks under home's level now skips that site: it walks home first, to
+    home's height with its pickaxe whole so its climbs can dig, and a cave it cannot
+    climb out of stops the run saying so.
+    Trial 57 made and placed its bed, then stood on the top of a slope by it to set down its
+    crafting table: every spot at its level ahead, beside and behind had open air under it,
+    and three places failed. "Ahead" now also tries the four spots a step down.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.

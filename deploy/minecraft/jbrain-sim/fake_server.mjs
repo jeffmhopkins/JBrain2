@@ -305,6 +305,7 @@ export class Dimension {
     return {
       typeId: this.blocks.get(k) ?? (this.solidGround && Math.floor(loc.y) <= this.groundY ? "minecraft:grass_block" : "minecraft:air"),
       location: { ...loc },
+      isWaterlogged: this.waterlogged?.has(k) ?? false,
       getComponent: (n) => (n === "minecraft:inventory" && box && this.blocks.has(k) ? { container: box } : undefined),
     };
   }

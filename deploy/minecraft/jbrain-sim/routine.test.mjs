@@ -202,6 +202,39 @@ test("winding down goes home, puts away and stops", () => {
   assert.equal(r.decide(obs(), st, true).why, "the time is up: home, things put away");
 });
 
+test("a site walk that ends in a cave far under home's level skips that site", () => {
+  const st = state();
+  r.decide(obs(), st);
+  assert.deepEqual(st.home, HOME.bed);
+  const walk = r.step("go_to", { x: 90.5, z: 211.5 }, { site: 0 });
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: HOME.bed[1] - r.SITE_BELOW - 1, z: 211.5 } }, st);
+  assert.deepEqual([st.at_site, st.mines, st.sites_skipped], [-1, 0, 1]);
+  // Out by the walk home first, to home's height; then the next site.
+  const out = r.decide(obs({ pos: { x: 90.5, y: 50, z: 211.5 } }), st);
+  assert.deepEqual([out.verb, out.args.y, out.cave], ["go_to", HOME.bed[1], true]);
+  r.learn(out, { status: "done", outcome: "arrived", at: { x: 100.5, y: HOME.bed[1], z: 200.5 } }, st);
+  const next = r.decide(obs(), st);
+  assert.deepEqual([next.verb, next.site], ["go_to", 1]);
+  assert.deepEqual([next.args.x, next.args.z], [r.site(HOME.bed, 1).x + 0.5, r.site(HOME.bed, 1).z + 0.5]);
+  // A cave it can't climb out of stops the run, saying so.
+  const st3 = state({ fails: 2 });
+  r.decide(obs(), st3);
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
+  for (let i = 0; i < r.CAVE_TRIES; i++) {
+    const w = r.decide(obs({ pos: { x: 90.5, y: 40, z: 211.5 } }), st3);
+    assert.equal(w.cave, true);
+    r.learn(w, { status: "failed", outcome: "stuck", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
+  }
+  // Its own count: the walks' faults (which stop the run first) aren't spent.
+  assert.equal(st3.fails, 2);
+  assert.match(r.decide(obs({ pos: { x: 90.5, y: 40, z: 211.5 } }), st3).why, /fell into a cave by its mine site/);
+  // On ground a little lower, it mines there.
+  const st2 = state();
+  r.decide(obs(), st2);
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: HOME.bed[1] - 3, z: 211.5 } }, st2);
+  assert.deepEqual([st2.at_site, st2.mines], [0, 0]);
+});
+
 test("a reflex cut is waited out, a dig cut underground climbs out first, and too many stop it", () => {
   const st = state({ at_site: 0 });
   const cut = { status: "failed", why: "interrupted: a creeper is close, getting away", broken: 6, way_out: true };

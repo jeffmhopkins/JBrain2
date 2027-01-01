@@ -360,7 +360,11 @@ test("place refuses fire, explosives and buckets, and never touches what it didn
   // Ahead, then right, left and behind.
   assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: -1 }, "ahead"), {
     spot: { x: 0, y: 64, z: -1 },
-    spots: [{ x: 0, y: 64, z: -1 }, { x: 1, y: 64, z: 0 }, { x: -1, y: 64, z: 0 }, { x: 0, y: 64, z: 1 }],
+    // Then a step down, the same way round (the top of a slope).
+    spots: [
+      { x: 0, y: 64, z: -1 }, { x: 1, y: 64, z: 0 }, { x: -1, y: 64, z: 0 }, { x: 0, y: 64, z: 1 },
+      { x: 0, y: 63, z: -1 }, { x: 1, y: 63, z: 0 }, { x: -1, y: 63, z: 0 }, { x: 0, y: 63, z: 1 },
+    ],
   });
   assert.deepEqual(r.placeSpot(pos, { x: 0.9, y: 0, z: 0.1 }, "ahead").spot, { x: 1, y: 64, z: 0 });
   assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 1, y: 64, z: 1 }), {
@@ -1133,4 +1137,24 @@ test("a full chest throws out rubble, the smallest stack first, keeping 128 cobb
   assert.equal(r.rubbleSlot([it(0, "cobblestone", 64), it(1, "cobblestone", 64)]), -1);
   assert.equal(r.rubbleSlot([it(0, "cobblestone", 64), it(1, "cobblestone", 64), it(2, "cobblestone", 20)]), 2);
   assert.ok(!r.isRubble("raw_iron") && r.isRubble("minecraft:tuff"));
+});
+
+test("a mangrove swamp's mud and roots may be dug through to climb, by hand", () => {
+  for (const id of ["mud", "muddy_mangrove_roots", "mangrove_roots", "moss_block"]) {
+    assert.equal(r.climbRefusal(`minecraft:${id}`, []), null);
+    assert.equal(r.bestTool(id, []).slot, -1);
+  }
+});
+
+test("on mud (its feet 0.875 up the block), a hole and a climb are planned from the level above it", () => {
+  const mud = (l) => (l.y <= 64 ? "minecraft:mud" : "minecraft:air");
+  const plan = r.holePlan({ x: 0.5, y: 64.875, z: 0.5 }, mud);
+  assert.equal(plan.refuse, undefined);
+  assert.deepEqual(plan.shaft[0], { x: 0, y: 64, z: 0 });
+  const step = (x, y, z) => (y <= 64 || (x === 1 && y <= 65) ? "minecraft:mud" : "minecraft:air");
+  assert.deepEqual(r.climbPlan({ x: 0.5, y: 64.875, z: 0.5 }, { x: 16, y: 66, z: 0 }, step).blocks, [{ x: 0, y: 67, z: 0 }, { x: 1, y: 66, z: 0 }, { x: 1, y: 67, z: 0 }]);
+  // A place ahead is at its feet' level over the mud, not in it.
+  assert.equal(r.placeSpot({ x: 0.5, y: 64.875, z: 0.5 }, { x: 0, y: 0, z: -1 }, "ahead").spot.y, 65);
+  // Half high (a slab): still the block its feet are in.
+  assert.equal(r.feetY(64.5), 64);
 });
