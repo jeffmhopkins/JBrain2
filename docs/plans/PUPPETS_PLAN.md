@@ -70,10 +70,27 @@ the loudest quarter of the syllables (at least one, so a lone word pops too) go 
 one size (ah to eh, oh to oo). A popped ah keeps its full 0.1 s, and the partings between
 syllables are cut around it. An m/b/p or f/v holds three frames (100 ms). It takes that time
 from the sound before, staying clear of that syllable's peak, else from a rest after it. It
-never takes time from the vowel after, as Rhubarb ends a closure on its release. And the driver reads each two-frame step at
-its middle, so with its one-frame lead a painted mouth lands on its sound or up to two frames
-early, never late: read at a step's start, a mouth that began just after it showed up to a
-frame late, and viewers notice sound ahead of picture at about 45 ms.
+never takes time from the vowel after, as Rhubarb ends a closure on its release. And the
+driver reads each two-frame step at its middle, so with its one-frame lead a painted mouth
+lands on its sound or up to two frames early, never late: read at a step's start, a mouth that
+began just after it showed up to a frame late, and viewers notice sound ahead of picture at
+about 45 ms.
+
+The same research named forced alignment as the accurate way to time a mouth: hear the
+line's known words in the audio, rather than guess the sounds the way Rhubarb does. So a line
+with words is now timed by a speech-sound aligner (`sadda-speech/wav2vec2-espeak-ctc`,
+Apache-2.0, Meta's `wav2vec2-lv-60-espeak-cv-ft` as ONNX). espeak-ng turns the words into
+phonemes, and the model places each one in the audio at 20 ms. Every voice gets this,
+the owner's cloned one included. Each phone shows its shape from 30 ms before its mark to the
+next phone's. An h takes its vowel's shape, a short i shows eh (the painted ee barely differs
+from rest), and a gap over 0.3 s holds the phone 0.2 s and then rests. The same silence,
+size and closure passes then run as on a Rhubarb read. On "The Keeper's Light" it was as
+loudness-true as the Rhubarb read (vowels within 10 ms of their peaks), and the syllable
+pairs sharing one mouth fell from 23 to 18. It reads about five times faster than real time
+on four cores. The model is published in fp16, and the image upcasts it to fp32 (about
+1.3 GB), which ran five times faster on CPU with identical alignments. It is loaded on the
+first line and let go after five idle minutes. A line without words, one the aligner cannot
+place, or a box without the model goes to Rhubarb as before.
 
 Rhubarb goes in the `tts-stt` container as `POST /mouth` (a WAV plus the line's text in,
 the cues out), because that container already holds every narration WAV's voice and runs

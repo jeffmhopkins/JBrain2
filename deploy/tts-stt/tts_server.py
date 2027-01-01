@@ -900,6 +900,7 @@ def tts_health() -> dict[str, Any]:
             "extra_threads": KOKORO_THREADS,
         },
         "tagger_available": _tagger_available(),
+        "aligner_available": aligner_available(),
         "matte_available": matte_available(),
         "voiceprint_available": voiceprint is not None and voiceprint.available(),
         **stt_parakeet.health(),
@@ -1658,7 +1659,7 @@ MOUTH_WIDE_S = 0.1
 MOUTH_UP = {"C": "D", "H": "D", "F": "E"}
 MOUTH_DOWN = {"D": "C", "E": "F"}
 # m/b/p and f/v held three frames, the 80-100 ms animators and Rhubarb give a closure to read,
-# the time taken from the sound before as Williams does, else from the one after; each
+# the time taken from the sound before as Williams does, else from a rest after; each
 # neighbor keeps MOUTH_PART_KEEP_S.
 MOUTH_CLOSE_S = 0.1
 MOUTH_OPEN_SHAPES = frozenset("CDEFH")
@@ -1673,14 +1674,254 @@ def rhubarb_available() -> bool:
     return RHUBARB.is_file() and os.access(RHUBARB, os.X_OK)
 
 
+# The speech-sound aligner (sadda-speech/wav2vec2-espeak-ctc, Apache-2.0: Meta's
+# wav2vec2-lv-60-espeak-cv-ft as ONNX), baked at /opt/aligner by Dockerfile.tts-stt and upcast
+# there to fp32, which ran five times faster on CPU than the published fp16 with the same
+# alignments. Rhubarb guesses a line's sounds from the audio and got them wrong on the owner's
+# cloned voice; this model hears espeak-ng's phonemes of the words the line was written with and
+# places each in the audio at 20 ms, so a puppet's mouth follows what was said, in the order it
+# was said, for any voice (research, 2027-01-01: forced alignment is the accurate way to time a
+# mouth). A box without it reads lines with Rhubarb as before.
+ALIGNER_DIR = Path(os.environ.get("BRAIN_ALIGNER_DIR", "/opt/aligner"))
+ALIGNER_MODEL = "model.onnx"
+ALIGNER_VOCAB = "vocab.json"
+ALIGNER_FRAME_S = 0.02
+ALIGNER_BLANK = 0
+# About 1.3 GB resident while loaded, so it is let go after a quiet spell rather than kept
+# beside Kokoro's sessions for good. A video's narration reads its lines back to back.
+ALIGNER_IDLE_S = 300
+ALIGNER_LOCK_WAIT_S = 10
+ALIGNER_ESPEAK_TIMEOUT_S = 10
+# The model marks a phone where it is surest, about its middle: vowels came out 10 ms before
+# their loudness peak where Rhubarb's open shapes start 40 ms before. Each phone starts this
+# much earlier, which scored best on "The Keeper's Light" of 0-60 ms.
+ALIGNER_LEAD_S = 0.03
+# A gap this long after a phone is a pause: the phone holds ALIGNER_HOLD_S and the mouth rests.
+ALIGNER_REST_S = 0.3
+ALIGNER_HOLD_S = 0.2
+# What each espeak phone shows, as Rhubarb's shapes. The painted "ee" barely differs from rest
+# on the owner's puppets, so a short i/ɪ shows eh, and only the long "ee" keeps B; h takes the
+# shape of the vowel it breathes into. Anything not listed (most consonants) is B.
+ALIGNER_SHAPES = {
+    **dict.fromkeys(("m", "b", "p"), "A"),
+    **dict.fromkeys(("f", "v"), "G"),
+    **dict.fromkeys(("l", "ɫ", "əl"), "H"),
+    **dict.fromkeys(("w", "u", "uː", "ʊ", "ʊɹ", "ju"), "F"),
+    **dict.fromkeys(("oʊ", "o", "oː", "ɔ", "ɔː", "ɔːɹ", "ɚ", "ɜː", "ɝ", "ɔɪ", "oːɹ"), "E"),
+    **dict.fromkeys(("ɑ", "ɑː", "ɑːɹ", "a", "aɪ", "aʊ", "aɪɚ", "aɪə"), "D"),
+    **dict.fromkeys(("ɛ", "e", "eɪ", "æ", "ʌ", "ə", "ɐ", "ɛɹ", "i", "ɪ", "ɪɹ", "iə"), "C"),
+    **dict.fromkeys(("iː", "j"), "B"),
+}
+# 0 or 1 (session, vocab), or None once a load failed, so a broken model is not retried.
+_aligner_holder: list[Any] = []
+_aligner_load_lock = threading.Lock()
+_aligner_lock = threading.Lock()
+_aligner_release: list[threading.Timer] = []
+_aligner_used = [0.0]
+
+
+def aligner_available() -> bool:
+    return (ALIGNER_DIR / ALIGNER_MODEL).is_file() and (ALIGNER_DIR / ALIGNER_VOCAB).is_file()
+
+
+def _load_aligner() -> Any:
+    with _aligner_load_lock:
+        if not _aligner_holder:
+            loaded: Any = None
+            try:
+                import onnxruntime as ort
+
+                opts = ort.SessionOptions()
+                opts.intra_op_num_threads = RHUBARB_THREADS
+                session = ort.InferenceSession(
+                    str(ALIGNER_DIR / ALIGNER_MODEL), opts, providers=["CPUExecutionProvider"]
+                )
+                vocab = json.loads((ALIGNER_DIR / ALIGNER_VOCAB).read_text(encoding="utf-8"))
+                loaded = (session, {str(k): int(v) for k, v in vocab.items()})
+            except Exception as exc:  # noqa: BLE001 — a bad model must not take TTS down
+                print(f"[mouth] aligner failed to load: {exc}", file=sys.stderr)
+            _aligner_holder.append(loaded)
+        _aligner_used[0] = time.monotonic()
+        for timer in _aligner_release:
+            timer.cancel()
+        _aligner_release.clear()
+        if _aligner_holder[0] is not None:
+            timer = threading.Timer(ALIGNER_IDLE_S, _drop_aligner)
+            timer.daemon = True
+            timer.start()
+            _aligner_release.append(timer)
+        return _aligner_holder[0]
+
+
+def _drop_aligner() -> None:
+    # A read under way holds _aligner_lock; the session goes once it is done.
+    with _aligner_lock, _aligner_load_lock:
+        idle = time.monotonic() - _aligner_used[0] >= ALIGNER_IDLE_S - 1
+        if idle and _aligner_holder and _aligner_holder[0] is not None:
+            _aligner_holder.clear()
+
+
+def _espeak_phones(text: str, vocab: dict[str, int]) -> list[str] | None:
+    """espeak-ng's American phonemes for `text`, as tokens of the model's vocabulary (stress
+    marks dropped, a phone it does not know skipped), or None when espeak fails."""
+    try:
+        done = subprocess.run(
+            ["espeak-ng", "-q", "--ipa", "--sep= ", "-v", "en-us"],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=ALIGNER_ESPEAK_TIMEOUT_S,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    phones = [p.replace("ˈ", "").replace("ˌ", "") for p in done.stdout.split()]
+    return [p for p in phones if p in vocab]
+
+
+def _aligner_run(session: Any, samples: list[float], ids: list[int]) -> list[list[float]]:
+    """Each 20 ms frame's log-probability of the blank and of each of `ids`, in that order."""
+    import numpy as np
+
+    x = np.asarray(samples, "float32")
+    x = (x - x.mean()) / (x.std() + 1e-7)
+    logits = session.run(None, {session.get_inputs()[0].name: x[None]})[0][0].astype("float32")
+    logp = logits - logits.max(axis=1, keepdims=True)
+    logp = logp - np.log(np.exp(logp).sum(axis=1, keepdims=True))
+    return logp[:, [ALIGNER_BLANK, *ids]].tolist()
+
+
+def _ctc_align(logp: list[list[float]], ids: list[int]) -> list[tuple[int, int]] | None:
+    """The likeliest path of the phones `ids` through CTC frames (`logp[t][0]` the blank,
+    `logp[t][1 + j]` phone j), as each phone's (first, last + 1) frame, or None when the
+    frames cannot hold them."""
+    frames, n = len(logp), len(ids)
+    states = 2 * n + 1  # blank, phone 0, blank, phone 1, ..., blank
+    if n == 0 or frames < n:
+        return None
+    neg = float("-inf")
+
+    def emit(t: int, s: int) -> float:
+        return logp[t][0] if s % 2 == 0 else logp[t][1 + s // 2]
+
+    score = [neg] * states
+    score[0], score[1] = emit(0, 0), emit(0, 1)
+    back: list[list[int]] = [[0] * states]
+    for t in range(1, frames):
+        row, steps = [neg] * states, [0] * states
+        for s in range(states):
+            best, step = score[s], 0
+            if s >= 1 and score[s - 1] > best:
+                best, step = score[s - 1], 1
+            # A phone may follow the phone before without a blank between, unless it is the
+            # same phone, which CTC could not then tell from one held.
+            if s % 2 == 1 and s >= 3 and score[s - 2] > best and ids[s // 2] != ids[s // 2 - 1]:
+                best, step = score[s - 2], 2
+            if best > neg:
+                row[s], steps[s] = best + emit(t, s), step
+        score = row
+        back.append(steps)
+    s = states - 1 if score[states - 1] >= score[states - 2] else states - 2
+    if score[s] == neg:
+        return None
+    path = [0] * frames
+    for t in range(frames - 1, -1, -1):
+        path[t] = s
+        s -= back[t][s]
+    spans: list[list[int]] = []
+    for t, s in enumerate(path):
+        if s % 2 == 1:
+            if spans and spans[-1][0] == s // 2:
+                spans[-1][2] = t + 1
+            else:
+                spans.append([s // 2, t, t + 1])
+    if len(spans) != n:
+        return None
+    return [(first, last) for _, first, last in spans]
+
+
+def _phone_cues(
+    phones: list[str], spans: list[tuple[int, int]], duration: float
+) -> list[dict[str, Any]]:
+    """Mouth cues from aligned phones: each phone's shape from its start to the next one's, a
+    long gap resting after ALIGNER_HOLD_S, and rest before the first and after the last."""
+    starts = [max(0.0, first * ALIGNER_FRAME_S - ALIGNER_LEAD_S) for first, _ in spans]
+    out: list[dict[str, Any]] = []
+
+    def put(start: float, end: float, value: str) -> None:
+        start, end = round(start, 3), round(min(end, duration), 3)
+        if end <= start:
+            return
+        if out and out[-1]["value"] == value:
+            out[-1]["end"] = end
+        else:
+            out.append({"start": start, "end": end, "value": value})
+
+    put(0.0, starts[0] if starts else duration, "X")
+    for k, phone in enumerate(phones):
+        start = starts[k]
+        last = k == len(phones) - 1
+        nxt = duration if last else starts[k + 1]
+        value = ALIGNER_SHAPES.get(phone, "B")
+        if phone == "h" and not last:
+            value = ALIGNER_SHAPES.get(phones[k + 1], "B")
+        hold = start + ALIGNER_HOLD_S
+        if nxt - start > ALIGNER_REST_S or last:
+            put(start, min(nxt, hold), value)
+            put(hold, nxt, "X")
+        else:
+            put(start, nxt, value)
+    return out
+
+
+def _aligned_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
+    """Mouth cues for a line from its phones placed by the aligner, or None when the aligner
+    is missing, busy, or cannot place the words, and the line goes to Rhubarb instead."""
+    if not text.strip() or not aligner_available():
+        return None
+    samples = _wav_samples(wav)
+    # _wav_samples stops at TAG_MAX_S, and a line cut short would squeeze its words in.
+    if not samples or len(samples) >= TAG_MAX_S * CED_RATE:
+        return None
+    duration = len(samples) / CED_RATE
+    if not _aligner_lock.acquire(timeout=ALIGNER_LOCK_WAIT_S):
+        print("[mouth] aligner busy; reading with Rhubarb", file=sys.stderr)
+        return None
+    try:
+        model = _load_aligner()
+        if model is None:
+            return None
+        session, vocab = model
+        phones = _espeak_phones(_speakable_text(text[:MOUTH_TEXT_CHARS]), vocab)
+        if not phones:
+            return None
+        ids = [vocab[p] for p in phones]
+        spans = _ctc_align(_aligner_run(session, samples, ids), ids)
+    finally:
+        _aligner_lock.release()
+    if spans is None:
+        return None
+    return _phone_cues(phones, spans, duration)
+
+
 def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
     """`[{"start", "end", "value"}]` for a WAV, `value` one of A-H or X (rest), or None when
-    Rhubarb is missing or fails. The words steer its recognizer toward what was really said.
-    A read that came back as one shape held over the line is read again with Rhubarb's
+    no read works. A line with words is timed by the aligner where it is baked
+    (`_aligned_cues`), else read by Rhubarb, whose recognizer the words steer. A Rhubarb read
+    that came back as one shape held over the line is read again with Rhubarb's
     phonetic recognizer, and None when that is no better, so the puppet babbles in time: on
     one of the owner's cloned voices the word recognizer held a "B" for all 1.5 s of
     "Hello how are you today", and the mouth never opened (owner, 2026-12-31: "Just the custom
     voice made in the puppet screen doesn't work")."""
+    began = time.monotonic()
+    try:
+        aligned = _aligned_cues(wav, text)
+    except Exception as exc:  # noqa: BLE001 — Rhubarb still reads the line
+        print(f"[mouth] aligner failed: {exc}", file=sys.stderr)
+        aligned = None
+    if aligned is not None:
+        levels = _levels(wav)
+        return _shape_line(_rest_on_silence(aligned, levels), levels)
     if not rhubarb_available():
         return None
     # A caller that gave up has no way to cancel its read, so a backlog is refused here
@@ -1689,7 +1930,9 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
         print("[mouth] lip sync busy; refused", file=sys.stderr)
         return None
     try:
-        deadline = time.monotonic() + RHUBARB_TIMEOUT_S
+        # The aligner's try counts against the same budget, so a line it gave up on still
+        # answers inside the client's timeout.
+        deadline = began + RHUBARB_TIMEOUT_S
         with tempfile.TemporaryDirectory(prefix="mouth-") as work:
             clip, words = Path(work) / "line.wav", Path(work) / "line.txt"
             clip.write_bytes(wav)
@@ -2375,7 +2618,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(413 if n > MOUTH_MAX_BYTES else 400, b"bad clip", "text/plain")
             return
         raw = self.rfile.read(n)
-        if not rhubarb_available():
+        if not (rhubarb_available() or aligner_available()):
             self._send(503, b"lip sync unavailable", "text/plain")
             return
         qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
