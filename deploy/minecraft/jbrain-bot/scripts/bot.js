@@ -2632,18 +2632,22 @@ const spawnPoint = (at, dimension) => {
 /** Two ticks on, once its own chunk is loaded: set down on the ground if it stands high
  * over it. The column under a spawn point can read wrong before anything is there (the
  * box, 2027-01-01: a new world's spawn went in at y 320 and the bot fell to its death). */
-const setDownSoon = () =>
+const setDownSoon = (tries = R.SET_DOWN_TRIES) =>
   system.runTimeout(() => {
     const me = live();
     if (!me) return;
     // One read: the game's location is a new object each time it's read.
     const here = me.location;
-    const to = onGround(here, me.dimension);
+    const top = topOf(here, me.dimension);
+    const to = onGround(here, me.dimension, top);
     if (to !== here) me.teleport(to);
+    // Its column still unread: looked at again, as a body guessed into the ground at y 64
+    // suffocates there before anything else moves it (trial 40).
+    else if (!top && tries > 1) setDownSoon(tries - 1);
   }, 2);
 
 /** `at`, or the ground under it when it stands well over the column's top block. */
-const onGround = (at, dimension) => {
+const topOf = (at, dimension) => {
   let top;
   try {
     top = dimension.getTopmostBlock?.({ x: at.x, z: at.z });
@@ -2651,11 +2655,30 @@ const onGround = (at, dimension) => {
     top = undefined;
   }
   // A top at the build limit is a column not yet read, as no top at all is.
-  if (top && top.location.y >= 300) top = undefined;
+  return top && top.location.y < 300 ? top : undefined;
+};
+
+const onGround = (at, dimension, top = topOf(at, dimension)) => {
   if (top && at.y > top.location.y + R.FALL_SAFE) return { x: at.x, y: top.location.y + 1, z: at.z };
   if (!top && at.y > 300) return { x: at.x, y: 64, z: at.z };
+  // Set in solid ground, under the top: up onto it. Trial 40 (2027-01-01, a new world)
+  // went in at y 64, the guess for a column not yet read, inside a hill, and suffocated
+  // four times there.
+  if (top && at.y < top.location.y + 1 && inGround(at, dimension)) return { x: at.x, y: top.location.y + 1, z: at.z };
   return at;
 };
+
+// Feet and head both: a body on a slab or its bed has its feet in that block, and under a
+// roof or a tree that must not read as buried.
+const inGround = (at, dimension) =>
+  [0, 1].every((dy) => {
+    try {
+      const b = dimension.getBlock({ x: Math.floor(at.x), y: Math.floor(at.y + 0.01) + dy, z: Math.floor(at.z) });
+      return Boolean(b) && !R.passable(b.typeId);
+    } catch {
+      return false;
+    }
+  });
 
 // Starting a task: a refusal or failure answers at once; a task answers `running` now
 // and its outcome later, from the loop.
