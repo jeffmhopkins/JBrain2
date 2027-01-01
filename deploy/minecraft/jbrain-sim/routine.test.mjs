@@ -746,6 +746,9 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
     st.shear_tries = 8;
   }
   assert.match(r.decide(lost(), st).why, /give it a bed.*no wool after 8/);
+  // Winding down, or a night with no hole to be had: the stop, never a wait.
+  assert.equal(r.decide(lost(), state({ shear_tries: 8 }), true).verb, "stop");
+  assert.equal(r.decide(lost(NIGHT), state({ shear_tries: 8, homeless_holes: r.HOLE_SPOTS, sheep_night: true })).verb, "stop");
 });
 
 test("no home after a death: its things picked up by day before a bed is made", () => {

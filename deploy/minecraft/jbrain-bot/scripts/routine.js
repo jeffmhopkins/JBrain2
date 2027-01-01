@@ -585,7 +585,8 @@ export const bedMakeStep = (obs, st) => {
     // Each leg longer by half a lap: a spiral out, not a square walked round and round
     // (trial 31, 2027-01-01, with the sheep near its old home all killed).
     const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
-    const far = SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2));
+    // At most 128 a leg: a walk's time limit, and the days' looks go on from there.
+    const far = Math.min(SHEEP_ROAM * (1 + Math.floor(st.shear_roams / 2)), 4 * SHEEP_ROAM);
     st.shear_roams += 1;
     if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { ...tag, roam: true });
   }
@@ -603,14 +604,16 @@ const isHomeBedId = (id) => /(^|_)bed$/.test(id) && id !== "straw_bed";
 
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
  * bed put down there; else a stop. */
-const settleStep = (obs, st) => {
+const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
     const make = bedMakeStep(obs, st);
     if (make) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.
-    if (st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
+    // By day only, and never as the run winds down: a night out of holes stops.
+    const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    if (day && !windingDown && st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
       return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
     }
     const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
@@ -675,7 +678,7 @@ export const decide = (obs, st, windingDown = false) => {
       }
       return step("hole_up", {}, { homeless: true });
     }
-    return settleStep(obs, st);
+    return settleStep(obs, st, windingDown);
   }
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
     return step("stop", {}, { why: `its bed at [${st.home.join(", ")}] is gone: place it a new one there` });
