@@ -23,7 +23,8 @@ test("the clock reads as day, dusk and night", () => {
 
 test("dead respawns, and no home stops", () => {
   assert.equal(r.decide({ dead: true }, state()).verb, "respawn");
-  assert.deepEqual(brief(r.decide(obs({ home: null }), state())), { verb: "stop", args: {}, why: "the bot has no home: give it a bed, or place it one" });
+  assert.deepEqual(brief(r.decide(obs({ home: null }), state({ shear_tries: 8 }))).verb, "stop");
+  assert.match(r.decide(obs({ home: null }), state({ shear_tries: 8 })).why, /^the bot has no home: give it a bed, or place it one/);
 });
 
 test("by day each mine walks to its own lane and mines away from home", () => {
@@ -583,7 +584,7 @@ test("with no home and a bed, it walks to the open ground found and puts the bed
   assert.deepEqual(r.decide(homeless({ pos: { x: 120.5, y: 65, z: 210.5 } }), state({ settle: spot })).args, { x: 124.5, y: 65, z: 210.5 });
   // No open ground, or no bed: a stop with why.
   assert.match(r.decide(homeless(), state()).why, /no open, level ground/);
-  assert.match(r.decide(obs({ home: null }), state()).why, /give it a bed/);
+  assert.equal(r.decide(obs({ home: null }), state()).verb, "shear");
 });
 
 test("a home without a chest gets the one in the pack, once a day", () => {
@@ -643,14 +644,15 @@ test("a camp is each night's own, a busy sleep sent again, and a straw bed never
   const spot = { x: 120, y: 65, z: 210 };
   const p = r.decide(obs({ home: null, home_spot: spot, pos: { x: 121.5, y: 65, z: 211.5 }, inv: { straw_bed: 1, red_bed: 1 } }), state({ settle: spot }));
   assert.deepEqual([p.verb, p.args.block], ["place", "red_bed"]);
-  assert.match(r.decide(obs({ home: null, inv: { straw_bed: 1 } }), state()).why, /give it a bed/);
+  assert.equal(r.decide(obs({ home: null, inv: { straw_bed: 1 } }), state()).verb, "shear");
 });
 
-test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a table", () => {
+test("no home and no bed: wool from sheep (shears or none), planks, then a bed at a table", () => {
   const st = state();
   const lost = (inv, kw = {}) => obs({ home: null, inv, ...kw });
+  // No shears made first: the pack kills the sheep for its wool.
   let s = r.decide(lost({ iron_ingot: 2 }), st);
-  assert.deepEqual([s.verb, s.args, s.bedmake], ["craft", { item: "shears", count: 1 }, true]);
+  assert.deepEqual([s.verb, s.bedmake], ["shear", true]);
   s = r.decide(lost({ shears: 1 }), st);
   assert.equal(s.verb, "shear");
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
@@ -692,40 +694,7 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   assert.deepEqual([s.verb, s.args], ["go_to", { x: 110.5, y: 64, z: 200.5 }]);
   s = r.decide(lost({ white_wool: 3, oak_planks: 4 }, { ...table, pos: { x: 109.5, y: 64, z: 200.5 } }), st);
   assert.deepEqual([s.verb, s.args], ["craft", { item: "bed", count: 1 }]);
-  assert.match(r.decide(lost({}), st).why, /give it a bed/);
-});
-
-test("no home, no bed, raw iron: a table and furnace of its own, planks for fuel, ingots for shears", () => {
-  const st = state();
-  const lost = (inv, kw = {}) => obs({ home: null, inv, ...kw });
-  const base = { raw_iron: 3, cobblestone: 360 };
-  let s = r.decide(lost(base), st);
-  assert.deepEqual([s.verb, s.args, s.bedmake], ["collect", { block: "oak_log", count: 2 }, true]);
-  assert.deepEqual(r.decide(lost({ ...base, birch_log: 2 }), st).args, { item: "birch_planks", count: 4 });
-  assert.deepEqual(r.decide(lost({ ...base, birch_planks: 4 }), st).args, { item: "crafting_table", count: 1 });
-  s = r.decide(lost({ ...base, crafting_table: 1 }), st);
-  assert.deepEqual([s.verb, s.args, s.station], ["place", { block: "crafting_table", at: "ahead" }, true]);
-  r.learn(s, { status: "done", at: { x: 102, y: 64, z: 201 } }, st);
-  assert.deepEqual(r.decide(lost(base), st).args, { item: "furnace", count: 1 });
-  s = r.decide(lost({ ...base, furnace: 1 }), st);
-  assert.deepEqual([s.verb, s.args], ["place", { block: "furnace", at: "ahead" }]);
-  r.learn(s, { status: "done", at: { x: 100, y: 64, z: 202 } }, st);
-  assert.deepEqual(st.bm_furnace, [100, 64, 202]);
-  // Fuel: two planks, from a log or a tree.
-  assert.deepEqual(r.decide(lost({ ...base, oak_log: 1 }), st).args, { item: "oak_planks", count: 4 });
-  assert.deepEqual(r.decide(lost({ ...base, oak_planks: 2 }), st).args, { item: "raw_iron", count: 2 });
-  assert.deepEqual(r.decide(lost({ raw_iron: 1, iron_ingot: 1, oak_planks: 2 }), st).args, { item: "raw_iron", count: 1 });
-  assert.deepEqual(r.decide(lost({ iron_ingot: 2 }), st).args, { item: "shears", count: 1 });
-  // A bed down: those stations are behind it.
-  r.learn(r.step("place", { block: "red_bed", at: { x: 104, y: 64, z: 201 } }, { settle: true }), { status: "done" }, st);
-  assert.deepEqual([st.bm_furnace, st.bm_table], [null, null]);
-  st.bm_furnace = [100, 64, 202];
-  // Far from its furnace: walked back to it first.
-  s = r.decide(lost({ ...base, oak_planks: 2 }, { pos: { x: 130.5, y: 64, z: 202.5 } }), st);
-  assert.deepEqual([s.verb, s.args], ["go_to", { x: 100.5, y: 64, z: 202.5 }]);
-  // Too little iron, or cobblestone for a furnace: the stop as before.
-  assert.match(r.decide(lost({ raw_iron: 1 }), state()).why, /give it a bed/);
-  assert.match(r.decide(lost({ raw_iron: 2, cobblestone: 7 }), state()).why, /give it a bed/);
+  assert.match(r.decide(lost({}), st).why, /give it a bed.*no wool after 8/);
 });
 
 test("no home and no bed at night: dug in till sunup, once a night", () => {
@@ -746,7 +715,7 @@ test("no home after a death: its things picked up by day before a bed is made", 
   const st = state({ recover: true });
   assert.equal(r.decide(obs({ home: null, inv: {} }), st).verb, "recover");
   r.learn(r.step("recover"), { status: "done", outcome: "picked up 8" }, st);
-  assert.match(r.decide(obs({ home: null, inv: {} }), st).why, /give it a bed/);
+  assert.equal(r.decide(obs({ home: null, inv: {} }), st).verb, "shear");
   // By night, not out to where it died.
   const night = state({ recover: true });
   assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT }), night).verb, "hole_up");

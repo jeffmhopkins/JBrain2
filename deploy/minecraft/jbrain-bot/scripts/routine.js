@@ -171,9 +171,8 @@ export const freshState = () => ({
   shear_wait: false,
   shear_from: null,
   shear_roams: 0,
-  // A homeless bot's own furnace and table, once set down ([x, y, z]); whether
-  // setting a station down for it failed this run; whether tonight's hole failed.
-  bm_furnace: null,
+  // A homeless bot's own table, once set down ([x, y, z]); whether setting it down
+  // failed this run; whether tonight's hole failed.
   bm_table: null,
   bm_failed: false,
   homeless_hole_tried: false,
@@ -533,7 +532,7 @@ export const SHEAR_WAIT = 1200;
 // How far a look for sheep goes: past the shear's own reach of 16.
 export const SHEEP_ROAM = 32;
 
-/** A bed made when it has none: three wool (shorn, with shears made from two iron ingots)
+/** A bed made when it has none: three wool (shorn, or from sheep it kills with no shears)
  * and three planks at a crafting table. Trials 17 to 22 (2026-12-31): creepers blew up its
  * bed again and again, and each time the run stopped for want of one. Null when there's
  * no way to one. */
@@ -562,61 +561,26 @@ export const bedMakeStep = (obs, st) => {
     const look = WOODS.find((w) => !st.wood_tried.includes(w));
     return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
   }
-  if (inv.shears) {
-    if (st.shear_tries >= SHEAR_TRIES) return null;
-    if (st.shear_wait && !(obs.mobs ?? []).some((m) => m.type === "sheep")) {
-      // No sheep in sight at all: out to look, a new way each time (trial 23's rerun waited
-      // out eight tries by sheep it had already shorn, and stopped).
-      st.shear_wait = false;
-      st.shear_from = null;
-      const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
-      st.shear_roams += 1;
-      if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * SHEEP_ROAM, z: pos.z + dz * SHEEP_ROAM }, { ...tag, roam: true });
-    }
-    if (st.shear_wait) {
-      const tick = int(obs.time?.tick ?? 0) || 0;
-      st.shear_from ??= tick;
-      if (mod(tick - st.shear_from, DAY_TICKS) < SHEAR_WAIT) return step("wait", {}, { why: "no sheep with wool near: waiting for it to grow back" });
-      st.shear_wait = false;
-      st.shear_from = null;
-    }
-    return step("shear", {}, tag);
+  // Wool from a sheep: shorn with shears, or else killed (the owner, 2027-01-01: "it
+  // doesn't need shears, just kill the sheep").
+  if (st.shear_tries >= SHEAR_TRIES) return null;
+  if (st.shear_wait && !(obs.mobs ?? []).some((m) => m.type === "sheep")) {
+    // No sheep in sight at all: out to look, a new way each time (trial 23's rerun waited
+    // out eight tries by sheep it had already shorn, and stopped).
+    st.shear_wait = false;
+    st.shear_from = null;
+    const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][st.shear_roams % 4];
+    st.shear_roams += 1;
+    if (pos.x !== undefined) return step("go_to", { x: pos.x + dx * SHEEP_ROAM, z: pos.z + dz * SHEEP_ROAM }, { ...tag, roam: true });
   }
-  if ((inv.iron_ingot ?? 0) >= 2) return step("craft", { item: "shears", count: 1 }, tag);
-  return ironStep(obs, st, tag);
-};
-
-/** The shears' two ingots from raw iron, with no home: a table and a furnace of its own
- * set down where it stands, planks for fuel. Trial 29 (2027-01-01) found its home blown
- * away, with 3 raw iron and 360 cobblestone in the pack, and stopped for want of a bed. */
-const ironStep = (obs, st, tag) => {
-  const inv = obs.inv ?? {};
-  const pos = obs.pos ?? {};
-  const ingots = inv.iron_ingot ?? 0;
-  if ((inv.raw_iron ?? 0) + ingots < 2 || st.bm_failed) return null;
-  const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
-  const wood = (want) => {
-    if (planks >= want) return null;
-    const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
-    if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
-    const look = WOODS.find((w) => !st.wood_tried.includes(w));
-    return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : undefined;
-  };
-  if (!st.bm_furnace) {
-    const station = { ...tag, station: true };
-    if (inv.furnace) return step("place", { block: "furnace", at: "ahead" }, station);
-    if (cobbleOf(inv) < FURNACE_COBBLE) return null;
-    const table = obs.blocks?.crafting_table ?? st.bm_table;
-    if (table) return toBlock(table, pos, tag) ?? step("craft", { item: "furnace", count: 1 }, tag);
-    if (inv.crafting_table) return step("place", { block: "crafting_table", at: "ahead" }, station);
-    const more = wood(4);
-    if (more !== null) return more ?? null;
-    return step("craft", { item: "crafting_table", count: 1 }, tag);
+  if (st.shear_wait) {
+    const tick = int(obs.time?.tick ?? 0) || 0;
+    st.shear_from ??= tick;
+    if (mod(tick - st.shear_from, DAY_TICKS) < SHEAR_WAIT) return step("wait", {}, { why: "no sheep with wool near: waiting for it to grow back" });
+    st.shear_wait = false;
+    st.shear_from = null;
   }
-  // Planks burn a smelt and a half each: two cover the two ingots.
-  const fuel = wood(2);
-  if (fuel !== null) return fuel ?? null;
-  return toBlock(st.bm_furnace, pos, tag) ?? step("smelt", { item: "raw_iron", count: 2 - ingots }, tag);
+  return step("shear", {}, tag);
 };
 
 const isHomeBedId = (id) => /(^|_)bed$/.test(id) && id !== "straw_bed";
@@ -881,7 +845,7 @@ export const learn = (s, answer, st) => {
     }
     const at = answer.at;
     if (status !== "done") st.bm_failed = true;
-    else if (at && Number.isFinite(at.x)) st[s.args.block === "furnace" ? "bm_furnace" : "bm_table"] = [at.x, at.y, at.z];
+    else if (at && Number.isFinite(at.x)) st.bm_table = [at.x, at.y, at.z];
     if (status === "done") st.fails = 0;
     return;
   }
@@ -929,7 +893,6 @@ export const learn = (s, answer, st) => {
       st.settle_fails = 0;
       st.fails = 0;
       // Its stations out here are the old home's now: a later loss starts over.
-      st.bm_furnace = null;
       st.bm_table = null;
       st.bm_failed = false;
     } else if (++st.settle_fails >= 2) st.halt = `it couldn't put its bed down: ${outcome}`;
