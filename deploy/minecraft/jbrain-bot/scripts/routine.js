@@ -928,6 +928,10 @@ export const learn = (s, answer, st) => {
       st.settle = null;
       st.settle_fails = 0;
       st.fails = 0;
+      // Its stations out here are the old home's now: a later loss starts over.
+      st.bm_furnace = null;
+      st.bm_table = null;
+      st.bm_failed = false;
     } else if (++st.settle_fails >= 2) st.halt = `it couldn't put its bed down: ${outcome}`;
     return;
   }

@@ -716,6 +716,10 @@ test("no home, no bed, raw iron: a table and furnace of its own, planks for fuel
   assert.deepEqual(r.decide(lost({ ...base, oak_planks: 2 }), st).args, { item: "raw_iron", count: 2 });
   assert.deepEqual(r.decide(lost({ raw_iron: 1, iron_ingot: 1, oak_planks: 2 }), st).args, { item: "raw_iron", count: 1 });
   assert.deepEqual(r.decide(lost({ iron_ingot: 2 }), st).args, { item: "shears", count: 1 });
+  // A bed down: those stations are behind it.
+  r.learn(r.step("place", { block: "red_bed", at: { x: 104, y: 64, z: 201 } }, { settle: true }), { status: "done" }, st);
+  assert.deepEqual([st.bm_furnace, st.bm_table], [null, null]);
+  st.bm_furnace = [100, 64, 202];
   // Far from its furnace: walked back to it first.
   s = r.decide(lost({ ...base, oak_planks: 2 }, { pos: { x: 130.5, y: 64, z: 202.5 } }), st);
   assert.deepEqual([s.verb, s.args], ["go_to", { x: 100.5, y: 64, z: 202.5 }]);
