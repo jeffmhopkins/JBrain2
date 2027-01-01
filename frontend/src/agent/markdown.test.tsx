@@ -487,6 +487,21 @@ describe("Markdown", () => {
     expect(pop.querySelector(".md-linkpop-label")?.textContent).toBe("Not read in full · Hit");
   });
 
+  it("keeps the chip when a marker carries words after its number", () => {
+    const { container } = render(
+      <Markdown
+        text="Denied it.[^2 source list] Next."
+        cites={[
+          { kind: "web", url: "https://example.org/a", title: "A" },
+          { kind: "web", url: "https://example.org/b", title: "B" },
+        ]}
+      />,
+    );
+    expect(container.textContent).not.toContain("source list");
+    const pill = container.querySelector(".md-webcite-btn") as HTMLElement;
+    expect(pill.getAttribute("aria-label")).toBe("Source: B");
+  });
+
   it("leaves a web pill with no title without a label line in its box", () => {
     const { container } = render(
       <Markdown

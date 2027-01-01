@@ -5,7 +5,7 @@ import re
 
 _FENCE = re.compile(r"```.*?```", re.DOTALL)
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_FOOTNOTE = re.compile(r"\[\^?\d+\]|\[=\d+\]")
+_FOOTNOTE = re.compile(r"\[\^\d+(?:[ \t][^\]\n]{1,40})?\]|\[\d+\]|\[=\d+\]")
 _LINE_MARK = re.compile(r"^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)", re.MULTILINE)
 _INLINE = re.compile(r"[*_`~|]+")
 _URL = re.compile(r"https?://\S+")

@@ -920,9 +920,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v136: a video longer than its track plays it again back to back; the mix crossfades.
         # v137: songs that follow one another go in video_assets more_audio.
         # v139: a video to check goes to a reviewer, which watches it.
+        # v140: a web cite copies the marker its result names, never counts sources.
         "jerv": (
-            "agent-jerv-v139",
-            "2f269d0292c6f47b716d3d3fec358c9b3c45b77cae44c301e6d4927ef1a708be",
+            "agent-jerv-v140",
+            "08c767b1865196b759abed123ab99a9d072869fd3cf383583667c1171f7a3173",
         ),
         "archivist": (
             "agent-archivist-v16",

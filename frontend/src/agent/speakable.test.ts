@@ -55,6 +55,12 @@ function drive(full: string, steps: number): string[] {
 }
 
 describe("speakable", () => {
+  it("drops a citation marker with words after its number, as the chat does", () => {
+    expect(speakable("Musk endorsed the denial[^2 source list].")).toBe(
+      "Musk endorsed the denial.",
+    );
+  });
+
   it("authors pauses: each line/list item becomes its own sentence; a heading leads in with a colon", () => {
     // The core fix — whitespace was collapsed BEFORE newlines could become pauses, so a
     // list ran together. Every line now ends in terminal punctuation; a HEADING ends in ":"

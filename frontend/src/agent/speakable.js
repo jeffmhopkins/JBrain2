@@ -475,7 +475,7 @@ function linearizeTables(text) {
 
 const CITE_MODEL = /[ \t]?(?:【[^】\n]*†[^】\n]*】|\[[^\]\n]*†[^\]\n]*\])/g;
 const CITE_SOURCE = /[ \t]?【\s*source\b[^】\n]*】/gi;
-const CITE_CHIP = /\[\^\d+\]|【\^?\d+】/g;
+const CITE_CHIP = /\[\^\d+(?:[ \t][^\]\n]{1,40})?\]|【\^?\d+】/g;
 const ENDS_SENTENCE = /[.!?:;…]["')\]]?$/;
 
 /**
