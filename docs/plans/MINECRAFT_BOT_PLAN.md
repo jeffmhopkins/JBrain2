@@ -1424,6 +1424,9 @@ sleep in a bed at all.
     Its first kill there picked up no wool. A killed mob drops its loot only once its
     death has played out, so the shear now waits `DEATH_DROP_TICKS` for it, at the spot
     the last hit knocked the sheep to.
+    Trial 51 chased one sheep it couldn't reach three times over. A sheep whose chase
+    runs out of time is now passed over for `SHUN_TICKS` (3 minutes). It is left out of
+    what the bot observes, so the routine walks on to look for others.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

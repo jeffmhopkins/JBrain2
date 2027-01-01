@@ -2823,6 +2823,26 @@ test("shear with no shears kills the sheep and picks up the wool it drops", () =
   assert.equal(final("k").obs.inv.blue_wool, undefined);
 });
 
+test("a sheep the shear couldn't reach in time is passed over for a while", () => {
+  const bot = spawn();
+  bot.inventory.setItem(3, new ItemStack("minecraft:shears", 1));
+  protectNone();
+  sim.overworld.spawnMob("minecraft:sheep", { x: 10, y: 64, z: 0 });
+  // The body never gets there: a chase that runs out of time.
+  send({ op: "shear", id: "a" });
+  for (let i = 0; i < 200 && !final("a"); i++) loops(1);
+  assert.deepEqual([final("a").status, final("a").outcome], ["failed", "timeout"]);
+  send({ op: "shear", id: "b" });
+  assert.match(last().why, /no sheep the bot may shear/);
+  // Out of what it observes too, so the routine walks on instead of waiting by it.
+  send({ op: "observe", id: "o" });
+  assert.ok(!final("o").obs.mobs.some((m) => m.type === "sheep"));
+  sim.advance(R.SHUN_TICKS);
+  protectNone();
+  send({ op: "shear", id: "c" });
+  assert.equal(last().status, "running");
+});
+
 test("shear leaves a sheep by a protected point, and fails when the game won't shear", () => {
   const bot = spawn();
   bot.auto = true;

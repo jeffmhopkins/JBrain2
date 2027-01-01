@@ -121,13 +121,15 @@ const nearby = (b) => {
   const mobs = [];
   for (const e of b.dimension.getEntities({ location: pos, maxDistance: R.MOB_RANGE })) {
     if (["minecraft:item", "minecraft:xp_orb", "minecraft:player"].includes(e.typeId) || e.id === b.id) continue;
+    // A sheep passed over isn't one the routine waits by: it walks on to look for others.
+    if (e.typeId === "minecraft:sheep" && shunned(e, system.currentTick)) continue;
     mobs.push({ typeId: e.typeId, d: R.dist(pos, e.location), nameTag: e.nameTag });
   }
   // Sheep are seen further off: the bed waits on them, and trial 50 walked its legs past
   // sheep 40 blocks away without a look.
   for (const e of b.dimension.getEntities({ type: "minecraft:sheep", location: pos, maxDistance: R.SHEEP_SIGHT })) {
     const d = R.dist(pos, e.location);
-    if (d > R.MOB_RANGE) mobs.push({ typeId: e.typeId, d, nameTag: e.nameTag });
+    if (d > R.MOB_RANGE && !shunned(e, system.currentTick)) mobs.push({ typeId: e.typeId, d, nameTag: e.nameTag });
   }
   const players = world
     .getAllPlayers()
@@ -1357,12 +1359,17 @@ const sheepFree = (b, e) => {
   return protect.loaded && R.inWindow(protect.center, l) && !R.isProtected(l, protectedPoints(b));
 };
 
+// Sheep a shear chased till it timed out (across water, up a cliff: trial 51 chased one
+// three times over), by id, left alone till the tick kept for each.
+const sheepShunned = new Map();
+const shunned = (e, tick) => (sheepShunned.get(e.id) ?? -Infinity) > tick;
+
 /** A sheep the shear would take, within SHEEP_SIGHT: a penned one would end every leg. */
 const sheepInSight = (b) => {
   try {
     return b.dimension
       .getEntities({ type: "minecraft:sheep", location: b.location, maxDistance: R.SHEEP_SIGHT })
-      .some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && sheepFree(b, e));
+      .some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && sheepFree(b, e) && !shunned(e, system.currentTick));
   } catch {
     return false;
   }
@@ -2276,7 +2283,7 @@ const shearTask = (b, tick) => {
   }
   const free = (e) => sheepFree(b, e);
   const [sheep] = found
-    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e))
+    .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e) && !shunned(e, tick))
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
   if (!sheep) return { fail: `no sheep the bot may shear within ${R.SHEEP_SIGHT} blocks` };
   const before = woolHeld(b);
@@ -2302,12 +2309,16 @@ const shearTask = (b, tick) => {
         }
         return null;
       }
-      if (now - tick >= (kill ? R.KILL_TICKS : R.SHEAR_TICKS)) return ["failed", { outcome: "timeout", at: at(b) }];
+      // A kill in the last ticks still has its wool picked up.
       if (kill && s.hits > 0 && (!sheep.isValid || !alive(sheep))) {
         // Dead where it was last hit: its wool lies there.
         s.shornAt = now;
         s.spot = s.last;
         return null;
+      }
+      if (now - tick >= (kill ? R.KILL_TICKS : R.SHEAR_TICKS)) {
+        sheepShunned.set(sheep.id, now + R.SHUN_TICKS);
+        return ["failed", { outcome: "timeout", at: at(b) }];
       }
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
       // Where it is now: a hit knocks it back, and it dies where the last one sent it.

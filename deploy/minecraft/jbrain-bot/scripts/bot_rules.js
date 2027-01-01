@@ -26,6 +26,9 @@ export const SHEAR_RANGE = 16;
 export const SHEEP_SIGHT = 40;
 // How often a leg out to sheep looks about.
 export const SIGHT_TICKS = 20;
+// How long a sheep the shear couldn't reach in time is passed over: long enough for the
+// rest of the day's look to go elsewhere.
+export const SHUN_TICKS = 3 * 60 * 20;
 export const SHEAR_REACH = 2.5;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
 // How long a killed mob's death plays before its drops appear.
