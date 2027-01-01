@@ -1356,6 +1356,12 @@ sleep in a bed at all.
     swim fix in. Tried live: a simulated player's `jump()` answers false in water and it
     sinks, while `applyImpulse` works on it. It now swims up with a push of
     `SWIM_LIFT` each loop its head is wet.
+  - Trial 39 (slot5, seed 898093980) floated on its spawn lake instead of drowning. It
+    found no sheep and no trees within 32 blocks, and the run stopped the first night
+    after four refused holes ("stand on solid ground"), each 8 blocks on and still in
+    water. With every kind of log looked for, it now walks up to `WOOD_ROAMS` legs of
+    `WOOD_ROAM` a day to look again. Each hole spot is further on than the last (8, 16,
+    24 blocks).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
