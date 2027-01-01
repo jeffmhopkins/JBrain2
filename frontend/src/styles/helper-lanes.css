@@ -2,8 +2,86 @@
    biome's 1 MiB file limit. */
 /* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
    they run. The same semantic colors as the fan. */
+/* A tray hung off jerv's card (owner 2027-01-01, pick A of docs/mocks/helper-rail-contrast/):
+   the lanes stood bare on a chat picture, and on a light one their gray words and rail washed
+   out. The tray sits a little in from the card's sides so the card's bottom edge reads as its
+   lip, and the rail runs straight out of that edge (the owner asked for the hook to attach to
+   the box, not start under a gap). It is a shade lighter than the card: a drawer under the
+   reply, not more of it. */
 .fb-shell .fb-hl {
-  margin-top: calc(8px * var(--font-scale));
+  margin: calc(8px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+  padding: 0 calc(10px * var(--font-scale)) 0 calc(4px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 14px 14px;
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+}
+/* Flush under the card: the chat's own gap taken back. */
+.fb-shell .bubble.ai + .fb-hl {
+  margin-top: calc(-10px * var(--font-scale));
+}
+/* Over a picture the tray is glass, like the card, but a touch lighter (the owner: "slightly
+   different from the actual turn transparency", then "a little lighter"): a lighter tint and less
+   dimming, so it reads as its own layer while its words still hold on a bright picture. */
+.fb-shell.has-bg .fb-hl {
+  background: color-mix(in srgb, var(--surface-2) 58%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2) brightness(calc(var(--glass-dim) + 0.06));
+  backdrop-filter: blur(14px) saturate(1.2) brightness(calc(var(--glass-dim) + 0.06));
+}
+/* The grab bar on the tray's bottom lip: a tap, or a drag up or down, slides the tray closed to
+   one line and open again. The bar is small; its button is the whole lip, and reaches below the
+   tray to the 44px tap floor (DESIGN.md "Principles"). */
+.fb-shell .fb-hl-handle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 20px;
+  padding: calc(4px * var(--font-scale)) 0 calc(8px * var(--font-scale));
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.fb-shell .fb-hl-handle::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 44px;
+}
+.fb-shell .fb-hl-handle i {
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+@media (hover: hover) {
+  .fb-shell .fb-hl-handle:hover i {
+    background: var(--text-2);
+  }
+}
+.fb-shell .fb-hl-handle:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+/* Once the owner slides it, the tray's contents ease in from the lip, like a drawer. */
+.fb-shell .fb-hl.slid .fb-hl-lanes {
+  animation: fb-hl-slide 0.24s ease-out;
+}
+@keyframes fb-hl-slide {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(calc(-6px * var(--font-scale)));
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
 }
 .fb-shell .fb-hl-sr {
   position: absolute;
@@ -21,7 +99,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  margin-left: calc(16px * var(--font-scale));
+  margin-left: calc(6px * var(--font-scale));
 }
 .fb-shell .fb-hl-item,
 .fb-shell .fb-hl-desk {
@@ -435,5 +513,8 @@
   }
   .fb-shell .fb-hl-pr i {
     transition: none;
+  }
+  .fb-shell .fb-hl.slid .fb-hl-lanes {
+    animation: none;
   }
 }

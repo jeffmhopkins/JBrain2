@@ -51,12 +51,12 @@ h1{font-size:22px;margin:0 2px 4px}.lede{color:var(--text-2);font-size:13.5px;ma
 .hl{display:flex;flex-direction:column;gap:2px;min-height:44px;padding:9px 0 6px}
 
 /* The tray: hung off the card's bottom edge, a touch narrower, tucked under its corners so the
-   rail runs straight out of the card. Its glass is a shade off the card's: more tint, a little
-   darker and cooler, so it reads as a layer beneath the reply rather than more of it. */
+   rail runs straight out of the card. Its glass is a shade lighter than the card's (owner,
+   2027-01-01: "a little lighter"), so it reads as its own layer. */
 .tray{margin:-1px 10px 0;border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;
-  background:color-mix(in srgb,var(--bg) 74%,transparent);
-  -webkit-backdrop-filter:blur(18px) saturate(1.1) brightness(calc(var(--glass-dim) - .08));
-  backdrop-filter:blur(18px) saturate(1.1) brightness(calc(var(--glass-dim) - .08));
+  background:color-mix(in srgb,var(--surface-2) 58%,transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2) brightness(calc(var(--glass-dim) + .06));
+  backdrop-filter:blur(14px) saturate(1.2) brightness(calc(var(--glass-dim) + .06));
   overflow:hidden;transition:max-height .28s ease}
 .tray .body{padding:0 10px 0 0}
 /* The handle: a grabber bar on the tray's bottom lip, the whole lip a 44px tap/drag target. */
@@ -74,7 +74,7 @@ h1{font-size:22px;margin:0 2px 4px}.lede{color:var(--text-2);font-size:13.5px;ma
 </style></head><body>
 <div class="wrap">
 <h1>Helper tray, open and closed</h1>
-<p class="lede">Option A with a handle. The tray hangs straight off the reply card's bottom edge. Tap the handle, or drag it up, to slide the tray closed under the card; it keeps one line saying how many helpers are working. Tap or drag down to open it again. The tray's glass is a shade darker and blurrier than the card's, so it reads as a drawer under the reply. In this page, tap a handle to try it.</p>
+<p class="lede">Option A with a handle. The tray hangs straight off the reply card's bottom edge. Tap the handle, or drag it up, to slide the tray closed under the card; it keeps one line saying how many helpers are working. Tap or drag down to open it again. The tray's glass is a shade lighter than the card's, so it reads as its own drawer under the reply. In this page, tap a handle to try it.</p>
 <div class="grid" id="g"></div>
 <p class="note">Sample text. Backgrounds stand in for a light picture and the teal one from the screenshot.</p>
 </div>

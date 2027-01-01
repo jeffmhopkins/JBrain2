@@ -430,6 +430,38 @@ describe("the rail", () => {
     expect(document.activeElement).toBe(container.querySelector(".fb-hl-fold"));
   });
 
+  it("slides the tray closed and open from its grab bar, by tap or drag", () => {
+    const kids = [child({ childId: "a" }), child({ childId: "b", status: "done" })];
+    const { container } = render(<HelperLanes fan={fan(kids)} running />);
+    const bar = () => screen.getByRole("button", { name: /^Slide the helpers/ });
+    expect(bar()).toHaveAttribute("aria-expanded", "true");
+    // No slide yet: a mount never plays the drawer's ease.
+    expect(container.querySelector(".fb-hl")).not.toHaveClass("slid");
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    expect(bar()).toHaveAccessibleName("Slide the helpers open: 2 helpers · 1 working · 1 done");
+    expect(container.querySelector(".fb-hl")).toHaveClass("slid");
+    // A drag down opens it; the click the drag ends in doesn't close it again.
+    fireEvent.pointerDown(bar(), { clientY: 100 });
+    fireEvent.pointerUp(bar(), { clientY: 140 });
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
+    // A drag up closes it, and a second drag up leaves it closed.
+    fireEvent.pointerDown(bar(), { clientY: 140 });
+    fireEvent.pointerUp(bar(), { clientY: 100 });
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    fireEvent.pointerDown(bar(), { clientY: 140 });
+    fireEvent.pointerUp(bar(), { clientY: 100 });
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    // A press that barely moves is a tap.
+    fireEvent.pointerDown(bar(), { clientY: 100 });
+    fireEvent.pointerUp(bar(), { clientY: 104 });
+    fireEvent.click(bar());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
+  });
+
   it("sums a mixed crew as helpers, with the desk", () => {
     const kids = [
       child({ childId: "a", persona: "builder", status: "failed" }),

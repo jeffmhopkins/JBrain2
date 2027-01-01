@@ -26,6 +26,8 @@ const STEP_CAP = 42;
 // budget rather than a helper's.
 const BUILDER_STEP_CAP = 112;
 const LINE_MAX = 140;
+// How far the tray's grab bar must travel before a press counts as a drag, not a tap.
+const DRAG_PX = 12;
 
 const TOOL_WORD: Record<string, string> = {
   web_search: "Searching",
@@ -475,6 +477,15 @@ export function HelperLanes({
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
   // The whole tree folded to one line (owner 2026-12-29: "collapsible if I click on it").
   const [folded, setFolded] = useState(false);
+  // Set once the owner slides the tray, so only a slide eases its contents in, never a mount.
+  const [slid, setSlid] = useState(false);
+  const slide = (to: boolean) => {
+    setSlid(true);
+    setFolded(to);
+  };
+  // The grab bar's press: where it started, and whether it traveled far enough to be a drag
+  // (the click that follows a drag is then swallowed, so it doesn't undo the slide).
+  const drag = useRef<{ y: number; dragged: boolean } | null>(null);
   // Each toggle swaps one button for another, so focus would fall to the page: the control
   // that takes its place is focused instead, named by a selector inside this section.
   const section = useRef<HTMLElement>(null);
@@ -518,7 +529,12 @@ export function HelperLanes({
   const rest = loose.length - 1;
   const gist = crewGist(children, deskCount);
   return (
-    <section className="fb-hl" id={anchor} aria-label="Helpers" ref={section}>
+    <section
+      className={`fb-hl${slid ? " slid" : ""}`}
+      id={anchor}
+      aria-label="Helpers"
+      ref={section}
+    >
       <output className="fb-hl-sr">
         {live > 0
           ? `${live} helper${live === 1 ? "" : "s"} running`
@@ -532,7 +548,7 @@ export function HelperLanes({
             aria-expanded={false}
             onClick={() => {
               refocus.current = ".fb-hl-fold";
-              setFolded(false);
+              slide(false);
             }}
             aria-label={`${gist}. Show the helpers`}
           >
@@ -555,7 +571,7 @@ export function HelperLanes({
             aria-expanded
             onClick={() => {
               refocus.current = ".fb-hl-folded";
-              setFolded(true);
+              slide(true);
             }}
             aria-label={`Fold the helpers to one line: ${gist}`}
           />
@@ -689,6 +705,36 @@ export function HelperLanes({
           )}
         </div>
       )}
+      {/* The tray's grab bar (owner 2027-01-01: "more like a slidable tray"): a tap slides it
+        either way, a drag up closes it and a drag down opens it. */}
+      <button
+        type="button"
+        className="fb-hl-handle"
+        aria-expanded={!folded}
+        aria-label={`Slide the helpers ${folded ? "open" : "closed"}: ${gist}`}
+        onPointerDown={(e) => {
+          drag.current = { y: e.clientY, dragged: false };
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const dy = e.clientY - d.y;
+          if (Math.abs(dy) < DRAG_PX) return;
+          d.dragged = true;
+          slide(dy < 0);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onClick={() => {
+          const dragged = drag.current?.dragged;
+          drag.current = null;
+          if (!dragged) slide(!folded);
+        }}
+      >
+        <i />
+      </button>
       {chatId && sheet !== undefined && (
         <DeskSheet
           sessionId={chatId}
