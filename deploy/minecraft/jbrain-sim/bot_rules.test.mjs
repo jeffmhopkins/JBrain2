@@ -1022,7 +1022,10 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   hill.set("0,66,-3", "minecraft:gravel");
   assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope).refuse, /no side/);
   assert.equal(r.holeDaylight(200), false);
-  assert.equal(r.holeDaylight(1000), true);
+  assert.equal(r.holeDaylight(1000), false);
+  assert.equal(r.holeDaylight(2500), true);
+  // A hole dug at nightfall waits long enough to reach that.
+  assert.ok((12542 + r.HOLE_MAX_TICKS) % 24000 >= r.HOLE_OUT_TICKS);
   assert.equal(r.holeDaylight(13000), false);
 });
 
