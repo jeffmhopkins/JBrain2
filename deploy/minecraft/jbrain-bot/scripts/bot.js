@@ -2614,7 +2614,7 @@ const onGround = (at, dimension) => {
     top = undefined;
   }
   if (top && at.y > top.location.y + R.FALL_SAFE) return { x: at.x, y: top.location.y + 1, z: at.z };
-  if (!top && at.y > 320) return { x: at.x, y: 64, z: at.z };
+  if (!top && at.y > 300) return { x: at.x, y: 64, z: at.z };
   return at;
 };
 
@@ -2676,8 +2676,10 @@ const verbs = {
     system.runTimeout(() => {
       const me = live();
       if (!me) return;
-      const to = onGround(me.location, me.dimension);
-      if (to !== me.location) me.teleport(to);
+      // One read: the game's location is a new object each time it's read.
+      const here = me.location;
+      const to = onGround(here, me.dimension);
+      if (to !== here) me.teleport(to);
     }, 2);
     // Back at its bed: a way out of where it died leads nowhere.
     wayOut = undefined;

@@ -994,6 +994,22 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
     send({ op: "respawn", id: "r" });
     sim.advance(3);
     assert.deepEqual(bot.location, { x: 0.5, y: 64, z: 0.5 });
+    // On the ground already (by its bed): left where it stands.
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 3.5, y: 65, z: 0.5 };
+      return true;
+    };
+    let moved = 0;
+    const tp = bot.teleport.bind(bot);
+    bot.teleport = (l) => {
+      moved += 1;
+      return tp(l);
+    };
+    sim.die(bot);
+    send({ op: "respawn", id: "r2" });
+    sim.advance(3);
+    assert.deepEqual([moved, bot.location.y], [0, 65]);
   } finally {
     world.getDefaultSpawnLocation = was;
   }
