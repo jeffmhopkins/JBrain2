@@ -2632,7 +2632,7 @@ const spawnPoint = (at, dimension) => {
 /** Two ticks on, once its own chunk is loaded: set down on the ground if it stands high
  * over it. The column under a spawn point can read wrong before anything is there (the
  * box, 2027-01-01: a new world's spawn went in at y 320 and the bot fell to its death). */
-const setDownSoon = (tries = R.SET_DOWN_TRIES) =>
+const setDownSoon = (tries = R.SET_DOWN_TRIES, wait = 2) =>
   system.runTimeout(() => {
     const me = live();
     if (!me) return;
@@ -2643,8 +2643,8 @@ const setDownSoon = (tries = R.SET_DOWN_TRIES) =>
     if (to !== here) me.teleport(to);
     // Its column still unread: looked at again, as a body guessed into the ground at y 64
     // suffocates there before anything else moves it (trial 40).
-    else if (!top && tries > 1) setDownSoon(tries - 1);
-  }, 2);
+    else if (!top && tries > 1) setDownSoon(tries - 1, R.SET_DOWN_GAP);
+  }, wait);
 
 /** `at`, or the ground under it when it stands well over the column's top block. */
 const topOf = (at, dimension) => {

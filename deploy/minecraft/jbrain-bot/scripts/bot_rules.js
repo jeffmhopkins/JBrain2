@@ -406,8 +406,11 @@ export const FALL_SAFE = 3;
 /** The push up each loop its head is under water: on the box 0.3 rose it about 3 blocks in
  * 5 seconds from a lake floor, against the water's pull down. */
 export const SWIM_LIFT = 0.3;
-/** Looks, two ticks apart, for the column under a new spawn to be read. */
-export const SET_DOWN_TRIES = 10;
+/** Looks, SET_DOWN_GAP ticks apart, for the column under a new spawn to be read: ten
+ * seconds, as long as a body buried at full health lasts. Trial 41 (2027-01-01, a new
+ * world) still suffocated on its first spawn with ten looks two ticks apart. */
+export const SET_DOWN_TRIES = 40;
+export const SET_DOWN_GAP = 5;
 // Horizontal progress this slow for this long, at a 1-block step, is a jump.
 export const JUMP_STALL_TICKS = 10;
 export const JUMP_STALL_MOVE = 0.2;
