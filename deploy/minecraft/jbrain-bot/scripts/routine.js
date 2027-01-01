@@ -236,7 +236,8 @@ export const pickaxeStep = (obs, inv, st) => {
   const pos = obs.pos ?? {};
   const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
   const sticks = inv.stick ?? 0;
-  const pick = cobbleOf(inv) >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
+  // Iron first: the chest's ingots (trial 27 had 24) make a pickaxe iron ore wants.
+  const pick = (inv.iron_ingot ?? 0) >= 3 ? "iron_pickaxe" : cobbleOf(inv) >= 3 ? "stone_pickaxe" : "wooden_pickaxe";
   const head = pick === "wooden_pickaxe" ? 3 : 0;
   if (sticks >= 2 && home.table && planks >= head) return toBlock(home.table, pos, tag) ?? step("craft", { item: pick, count: 1 }, tag);
   if (sticks >= 2 && inv.crafting_table && !home.table) {
@@ -715,10 +716,14 @@ export const decide = (obs, st, windingDown = false) => {
     return toBlock(obs.home.table, pos, up) ?? step("craft", { item: "stone_pickaxe", count: 1 }, up);
   }
   if (!PICKAXES.some((p) => inv[p])) {
-    const left = PICKAXES.filter((p) => !st.withdrawn.includes(p));
+    // Then what one is made of, put away with the rest: trial 27 (2027-01-01) deposited
+    // its sticks and 362 cobblestone at dusk, found no pickaxe in the chest next morning,
+    // and stopped with nothing to make one with.
+    const makings = [(inv.stick ?? 0) < 2 && "stick", cobbleOf(inv) < 3 && (inv.iron_ingot ?? 0) < 3 && "cobblestone"].filter(Boolean);
+    const left = [...PICKAXES, ...makings].filter((p) => !st.withdrawn.includes(p));
     if (chests && left.length && chestWalk) return chestWalk;
     if (!atHome && !(chests && left.length && obs.home?.chest)) return goHome;
-    if (chests && left.length) return step("withdraw", { item: left[0], count: 1 });
+    if (chests && left.length) return step("withdraw", { item: left[0], count: PICKAXES.includes(left[0]) ? 1 : 3 });
     // From the trees by home (trial 13: its one pickaxe wore out with cobblestone to spare,
     // and the run stopped for want of two sticks, then of the table a creeper took).
     const w = pickaxeStep(obs, inv, st);
