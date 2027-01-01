@@ -455,6 +455,15 @@ def is_computation(view: ViewPayload | None) -> bool:
     return view is not None and view.view == "code_run" and view.data.get("ok") is not False
 
 
+def source_marker_note(first: int, web: Sequence[WebSource]) -> str:
+    """The line a web result ends with: the marker each of its pages is cited by, `first` being
+    the first page's number. Handed over for the same reason as `computation_marker_note`."""
+    if len(web) == 1:
+        return f"\n\nCite this page as [^{first}] (exactly that marker)."
+    rows = "\n".join(f"[^{first + i}] {w.url}" for i, w in enumerate(web))
+    return f"\n\nCite these pages by exactly these markers:\n{rows}"
+
+
 def computation_marker_note(n: int) -> str:
     """The line a computation's result ends with: the exact marker to cite it by. Handed
     over rather than described, because the model, told to number its calls, counted a
@@ -713,6 +722,15 @@ class ToolContext:
     # wrong-tool one and pointed the owner's marker at the wrong working). Per turn for the
     # same reason as `failed_fetches`: the PWA numbers the markers per message.
     computations: list[str] = field(default_factory=list)
+    # Whether this turn's web sources are handed their `[^n]` markers: the owner-facing root
+    # chat turn, whose bubble numbers `[^n]` over every source its steps surfaced. Told
+    # "number them in the order they appeared", jerv numbered only the pages it fetched, so
+    # on the box a cite of a read page landed on an unread search row (2027-01-01).
+    cite_sources: bool = False
+    # The `[^n]` positions each of this turn's calls took, in call order; their sum is where
+    # the next call's numbering starts. The PWA numbers per call its notes, then its web
+    # sources, then its entities (`citeTargets`). A list because the context is frozen.
+    cite_positions: list[int] = field(default_factory=list)
     # The sites this run's conversation has produced (owner messages, tool results), which a
     # model-supplied URL must belong to before web_fetch / fetch_image / browse touch it
     # (agent/url_provenance.py). The loop seeds it from the conversation and adds every tool
@@ -1958,6 +1976,7 @@ class AgentLoop:
         tree: TreeState | None = None,
         run_id: str | None = None,
         cite_computations: bool = False,
+        cite_sources: bool = False,
         on_round: Callable[[RoundRecord], None] | None = None,
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
@@ -2032,6 +2051,7 @@ class AgentLoop:
             tree=tree,
             run_id=run_id,
             cite_computations=cite_computations,
+            cite_sources=cite_sources,
             on_round=on_round,
             on_calls=on_calls,
             seen_seed=seen_seed,
@@ -2078,6 +2098,7 @@ class AgentLoop:
         tree: TreeState | None = None,
         run_id: str | None = None,
         cite_computations: bool = False,
+        cite_sources: bool = False,
         on_round: Callable[[RoundRecord], None] | None = None,
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
@@ -2106,6 +2127,7 @@ class AgentLoop:
                 tree,
                 run_id,
                 cite_computations=cite_computations,
+                cite_sources=cite_sources,
                 location_note=location_note,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
@@ -2166,6 +2188,7 @@ class AgentLoop:
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
+            cite_sources=cite_sources,
             chat_search=self._chat_search,
             chat_message=self._chat_message,
             ask_back=self._ask_back,
@@ -2935,6 +2958,7 @@ class AgentLoop:
         tree: TreeState | None = None,
         run_id: str | None = None,
         cite_computations: bool = False,
+        cite_sources: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         outside_seed: Sequence[str] = (),
@@ -2978,6 +3002,7 @@ class AgentLoop:
                 tree,
                 run_id,
                 cite_computations=cite_computations,
+                cite_sources=cite_sources,
                 location_note=location_note,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
@@ -3058,6 +3083,7 @@ class AgentLoop:
         tree: TreeState | None = None,
         run_id: str | None = None,
         cite_computations: bool = False,
+        cite_sources: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         outside_seed: Sequence[str] = (),
@@ -3104,6 +3130,7 @@ class AgentLoop:
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
+            cite_sources=cite_sources,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
             outside_reads=list(outside_seed),
@@ -3539,6 +3566,13 @@ class AgentLoop:
             # model was actually given — and can tell a turn numbered this way from an older
             # one that counted every call (see `calcTargets`).
             view = view.model_copy(update={"data": {**view.data, "computation_index": n}})
+        if tool_ctx.cite_sources and out is not None:
+            first = sum(tool_ctx.cite_positions) + len(out.sources) + 1
+            tool_ctx.cite_positions.append(
+                len(out.sources) + len(out.web_sources) + len(out.entities)
+            )
+            if out.web_sources:
+                cite_note += source_marker_note(first, out.web_sources)
         self._log_call(call, ok=True, duration_ms=elapsed, result_chars=len(result.content))
         # By keyword: this list has grown past the point where a reader can check a
         # positional call against the dataclass, and inserting a field mid-list silently

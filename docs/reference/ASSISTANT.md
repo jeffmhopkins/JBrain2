@@ -1777,8 +1777,14 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   and old chats keep their steps.
 
   **Web citations.** jerv cites a web claim with an inline `[^n]` footnote marker
-  (the same convention the curator uses for notes), numbered in the order the
-  sources appeared across its `web_search` / `web_fetch` calls. Each call surfaces a
+  (the same convention the curator uses for notes), numbered across the turn's
+  calls the way the PWA numbers them (per call its notes, then its web sources, then its
+  entities). The model is not left to count: on an owner's root chat turn
+  (`ToolContext.cite_sources`) every result with web sources ends with each page's exact
+  marker (`loop.source_marker_note`), model-only like the `[=n]` note. Told to count, jerv
+  numbered only the pages it fetched, and its cites landed on unread search rows
+  (2027-01-01). A marker with words after its number (`[^2 source list]`) still renders
+  as that source's chip. Each call surfaces a
   structured **`WebSource`** (the real URL it reached — a search hit's URL or the
   fetched page's final URL — never a string parsed from the model's prose), carried
   on the tool-result event beside the model text. The PWA renders each `[^n]` as a

@@ -91,7 +91,7 @@ const DATE = new RegExp(
 // inside a cell — without this it leaks as the literal text "<br>". It renders to a
 // real `<br>` node in every inline context (cells, list items, headings, prose).
 const INLINE_TOKENS =
-  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )[^*\n]+(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
+  /(`[^`]+`)|(\$\$(?! )[^\n]+?(?<! )\$\$)|((?<!\d)\$(?![ $])[^$\n]+?(?<! )\$(?!\d))|(\\\([^\n]+?\\\))|(\*\*(?! )[^*\n]+(?<! )\*\*)|(\*(?! )[^*\n]+(?<! )\*)|(\[[^\]\n]+\]\([^)\n]+\))|(\[\^\d+(?:[ \t][^\]\n]{1,40})?\])|(\[=\d+\])|(【\^?\d+】)|(【\s*https?:\/\/[^】\n]+】)|(<[bB][rR]\s*\/?>)/;
 // A bare URL comes last, so every token that can contain one (a markdown link, a citation
 // bracket, code) claims it first.
 const INLINE = new RegExp(`${INLINE_TOKENS.source}|(${BARE_URL_SRC})`);
@@ -1102,7 +1102,9 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
       // emits. A web source renders as a tappable favicon that opens the page; a note
       // or entity (or no resolved target) keeps the numbered superscript that taps
       // through via onCite.
-      const num = Number(tok.replace(/[[\]【】^]/g, ""));
+      // A model sometimes writes words after the number ("[^2 source list]"); the number
+      // still names the source, so the marker keeps its chip and the words are dropped.
+      const num = Number(/\d+/.exec(tok)?.[0]);
       const target = ctx.cites?.[num - 1];
       // A web source's URL came off the web: an unsafe scheme keeps the plain chip.
       const webHref = target?.kind === "web" ? safeHref(target.url) : undefined;

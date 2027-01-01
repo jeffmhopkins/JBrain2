@@ -2956,6 +2956,78 @@ async def test_a_tool_with_no_code_run_view_takes_no_marker() -> None:
     assert "[=" not in _model_saw(fake.stream_calls[1]["messages"])["c1"]
 
 
+# --- each web page is handed its `[^n]` marker -------------------------------------
+# Observed on the box (2027-01-01): a news search listed six unread rows, then two pages
+# were fetched and read; jerv cited the two it read as [^1] and [^2], and the chat resolved
+# those to the first two search rows, one of them a snippet it never opened.
+
+
+async def _mixed_sources(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    return ToolOutput(
+        "mixed",
+        (NoteSource(note_id="n1", domain="general", snippet="hi"),),
+        web_sources=(
+            WebSource(url="https://x.example/a", title="A", read=False),
+            WebSource(url="https://x.example/b", title="B", read=False),
+        ),
+    )
+
+
+async def _one_page(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    return ToolOutput("page", web_sources=(WebSource(url="https://x.example/b", title="B"),))
+
+
+def _web_turns() -> list[LlmTurn]:
+    return [
+        LlmTurn(
+            "",
+            (
+                ToolCall("c1", "search", {}),
+                ToolCall("c2", "lister", {}),
+                ToolCall("c3", "reader", {}),
+            ),
+            "tool_use",
+            LlmUsage(1, 1),
+        ),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+
+
+def _web_registry() -> ToolRegistry:
+    return registry_with(
+        make_tool("search", search),
+        make_tool("lister", _mixed_sources),
+        make_tool("reader", _one_page),
+    )
+
+
+async def test_each_web_result_names_its_pages_markers_in_the_pwa_numbering() -> None:
+    router, fake = stream_router_with(_web_turns())
+    events = [
+        ev
+        async for ev in AgentLoop(router, _web_registry()).run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="news?")],
+            cite_sources=True,
+        )
+    ]
+    model = _model_saw(fake.stream_calls[1]["messages"])
+    assert "[^" not in model["c1"]
+    # The note takes [^1] (the PWA numbers a call's notes before its web sources).
+    assert model["c2"].endswith("markers:\n[^2] https://x.example/a\n[^3] https://x.example/b")
+    # The fetched page is a new position even though a search row named the same address.
+    assert model["c3"].endswith("Cite this page as [^4] (exactly that marker).")
+    summaries = [e.summary for e in events if isinstance(e, ToolResultEvent)]
+    assert all("[^" not in summary for summary in summaries)
+
+
+async def test_no_source_markers_unless_the_turn_cites_sources() -> None:
+    router, fake = stream_router_with(_web_turns())
+    await collect(AgentLoop(router, _web_registry()))
+    assert all("[^" not in c for c in _model_saw(fake.stream_calls[1]["messages"]).values())
+
+
 def test_is_computation_is_the_rule_the_pwa_numbers_by() -> None:
     assert is_computation(ViewPayload(view="code_run", data={"ok": True}))
     # A view with no `ok` at all is not a failure.

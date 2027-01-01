@@ -2619,6 +2619,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # The owner-facing root turn of a persona whose prompt defines `[=n]`; spawned
             # children and task runs never set it (see `CITES_COMPUTATIONS`).
             cite_computations=profile.name in CITES_COMPUTATIONS,
+            # Every persona's bubble resolves `[^n]`, so each web result says its markers.
+            cite_sources=True,
             here=here,
             here_as_of=here_as_of,
             location_note=location_note,
