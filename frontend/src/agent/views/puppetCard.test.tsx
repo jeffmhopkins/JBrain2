@@ -164,6 +164,16 @@ describe("puppet_draft", () => {
     expect(screen.queryByRole("button", { name: /Keep/ })).toBeNull();
   });
 
+  it("Keep on a change to a puppet saves it over that puppet", async () => {
+    const change = { ...DRAFT, change_of: "0b6a54f2-5d1e-4c8e-9f0a-3e2d1c4b5a69" };
+    vi.spyOn(api, "puppet").mockResolvedValue(change);
+    const save = vi.spyOn(api, "puppetSave").mockResolvedValue({ ...DRAFT, kept: true });
+    show("puppet_draft", { id: DRAFT.id, words: "a red hat" });
+    fireEvent.click(await screen.findByRole("button", { name: /Keep/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(DRAFT.id));
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+  });
+
   it("Try again asks jerv for another, only while the turn is the chat's last", async () => {
     vi.spyOn(api, "puppet").mockResolvedValue(DRAFT);
     const send = vi.fn();

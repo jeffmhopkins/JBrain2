@@ -2235,7 +2235,7 @@ const shearTask = (b, tick) => {
         }
         return null;
       }
-      if (now - tick >= R.SHEAR_TICKS) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (now - tick >= (kill ? R.KILL_TICKS : R.SHEAR_TICKS)) return ["failed", { outcome: "timeout", at: at(b) }];
       if (kill && s.hits > 0 && (!sheep.isValid || !alive(sheep))) {
         // Dead where it was last hit: its wool lies there.
         s.shornAt = now;

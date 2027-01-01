@@ -1,6 +1,6 @@
 ---
 name: puppets
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: cheap
@@ -18,7 +18,7 @@ params:
       description: Optional. true shows the owner the puppets as a card they can tap to hear; default false is data only.
     keep:
       type: boolean
-      description: Optional. With puppet_id, true keeps that draft so it is not swept. Only when the owner says to keep it.
+      description: Optional. With puppet_id, true keeps that draft so it is not swept; for an unsaved change to a puppet, it saves the change over that puppet. Only when the owner says to keep it.
     look:
       type: boolean
       description: Optional. With puppet_id, true renders that puppet as a picture for you to judge your own drawing.

@@ -62,12 +62,28 @@ class FakeRepo:
     async def count(self, ctx: object) -> int:
         return puppet_store.MAX_PUPPETS if self.full else len(self.rows)
 
-    async def add_draft(self, ctx: object, drawn: puppets.Puppet, prompt: str) -> StoredPuppet:
+    async def add_draft(
+        self, ctx: object, drawn: puppets.Puppet, prompt: str, *, change_of: str | None = None
+    ) -> StoredPuppet:
         if self.full:
             raise PuppetLimit(PuppetLimit.sentence())
         key = self.add(drawn.name, kept=False)
-        self.rows[key] = replace(self.rows[key], prompt=prompt)
+        base = self.rows.get(change_of or "")
+        parent = (base.parent or change_of) if base is not None else None
+        self.rows[key] = replace(self.rows[key], prompt=prompt, parent=parent)
         return self.rows[key]
+
+    async def save_over(self, ctx: object, change_id: str) -> StoredPuppet | None:
+        change = self.rows.get(change_id)
+        if change is None or change.parent is None:
+            return None
+        target = self.rows[change.parent]
+        name = target.puppet.name
+        self.rows[change.parent] = replace(
+            target, puppet=replace(change.puppet, key=target.puppet.key, name=name), kept=True
+        )
+        del self.rows[change_id]
+        return self.rows[change.parent]
 
 
 def _ctx() -> ToolContext:
@@ -158,6 +174,20 @@ async def test_a_draft_is_kept_when_asked() -> None:
     for missing in ("bob", str(uuid.uuid4()), "urn:uuid:" + draft):
         said = await tools["puppets"]({"puppet_id": missing, "keep": True}, _ctx())
         assert "nothing was changed" in said
+
+
+async def test_keeping_a_change_saves_it_over_its_puppet() -> None:
+    tools, repo = _tools(_Router(_answer()))
+    pete = repo.add("Pete", kept=True)
+    made = await tools["generate_puppet"](
+        {"words": "a red hat", "start_from": pete, "show": False}, _ctx()
+    )
+    assert isinstance(made, ToolOutput)
+    (change,) = [k for k, r in repo.rows.items() if r.parent == pete]
+    assert f"an unsaved change to {pete}" in made
+    out = await tools["puppets"]({"puppet_id": change, "keep": True}, _ctx())
+    assert isinstance(out, ToolOutput) and f"id {pete}, kept" in out
+    assert change not in repo.rows and repo.rows[pete].puppet.name == "Pete"
 
 
 async def test_a_drawing_already_running_is_said_and_nothing_saved() -> None:

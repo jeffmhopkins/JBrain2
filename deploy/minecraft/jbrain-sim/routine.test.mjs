@@ -657,6 +657,10 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   assert.equal(s.verb, "shear");
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   assert.deepEqual([st.shear_tries, st.fails], [1, 0]);
+  // A kill that got wool isn't a try spent.
+  const got = state();
+  r.learn(s, { status: "done", outcome: "killed", count: 1 }, got);
+  assert.equal(got.shear_tries, 0);
   // No sheep in sight at all: out 32 to look, a new way each time.
   let roam = r.decide(lost({ shears: 1 }), st);
   assert.deepEqual([roam.verb, roam.args, roam.roam], ["go_to", { x: 101.5 + r.SHEEP_ROAM, z: 201.5 }, true]);

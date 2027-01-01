@@ -233,7 +233,7 @@ there (owner, 2026-12-30: "I need a separate edit puppet", "need to be able to e
 position too"). The screen splits into New puppet and Edit puppet tabs (DESIGN.md
 "Puppets"): the Look switch (Drawing, Clay, Felt, Cartoon, Comic) and Add a photo in New; the change
 line, a grid of mouth close-ups with Repaint, a box dragged on the stage to move the mouth,
-versions, name, and a voice picker with Randomize in Edit. A mouth edit that misses only its shape is kept over
+Save, Save as new and Discard for a change, name, and a voice picker with Randomize in Edit. A mouth edit that misses only its shape is kept over
 none after up to three paintings, and one that changed the face is left out and shown as
 missing in Edit's mouth grid to paint again. The face's facial hair is read once and named in
 every mouth edit: told only "do not remove a mustache", the edits lost a beard 4 of 4 times,
@@ -247,9 +247,16 @@ on read and drop from the list; they were test drafts, and painting again remake
 - **`puppets` table**: box-wide under the `general` domain's policy (the box has one owner),
   RLS-fenced with its isolation test. An owner chat that reads no domains (Research, a spoken
   turn) reads puppets as the owner narrowed to `general`, as the food log and cards do, so Jerv
-  there lists the owner's saved puppets rather than only Tom and Scout. Columns: id, name, prompt, rig (sanitized SVG text),
-  mouth style and colors, voice and speed, motion, seed, source (`generated` or `picture`),
-  kept, created and updated times; picture mode (P4) adds its picture's blob through the
+  there lists the owner's saved puppets rather than only Tom and Scout. Columns: id, name,
+  prompt, rig (sanitized SVG text), mouth style and colors, voice and speed, motion, seed,
+  source (`generated` or `picture`), kept, created and updated times, and `parent_id`
+  (migration 0445): a draft whose `parent_id` is set is a change to that puppet, not saved
+  yet. A puppet is saved or modified (owner, 2027-01-01): the screen shows it Modified with
+  Save (`POST /api/puppets/{change}/save` writes the change over the puppet, which keeps its
+  id and name, so a video made with it still finds it), Save as new (`PATCH detach`), or
+  Discard. A puppet has one change at a time (a change to a change replaces it, the box
+  drops the old one), the sweep never takes a change, a draft not kept yet has no change (its
+  change is a new draft), and deleting the puppet takes its change with it. There are no version pills; picture mode (P4) adds its picture's blob through the
   storage abstraction. Tom and Scout are not rows: they ship as files
   in the backend and are always listed first, locked.
 - **Box API** for the screen: list, get, generate (a background job the screen polls, one at

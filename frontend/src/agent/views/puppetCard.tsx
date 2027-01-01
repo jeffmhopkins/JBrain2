@@ -244,10 +244,19 @@ export function PuppetDraftCard({ data }: { data: Record<string, unknown> }): Re
     setKeeping(true);
     setKeepError(null);
     try {
-      setPuppet(await api.puppetUpdate(puppet.id, { kept: true }));
+      // A change to a puppet is saved over it, the way the Puppets screen's Save does.
+      setPuppet(
+        await (puppet.change_of
+          ? api.puppetSave(puppet.id)
+          : api.puppetUpdate(puppet.id, { kept: true })),
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        setGone("This drawing is gone: a draft not kept goes a day after it was drawn.");
+        setGone(
+          puppet.change_of
+            ? "This change is gone: it was saved, thrown away or replaced by a newer one."
+            : "This drawing is gone: a draft not kept goes a day after it was drawn.",
+        );
       } else {
         setKeepError("It wasn't kept. Try again.");
       }

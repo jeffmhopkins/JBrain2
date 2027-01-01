@@ -1315,6 +1315,10 @@ sleep in a bed at all.
     shears kills the nearest grown, unsheared, unnamed sheep it may (never one by a
     protected point) and picks up the wool it drops. It makes the bed at a table it sets
     down if none is near. A table that won't go down ends that for the run.
+  - Thirtieth trial (same night, homeless from the start): it found sheep, killed two for
+    2 wool, and spent its other six tries on chases that ran out of time, then stopped.
+    Left standing idle, zombies killed it that night. A try that gets wool no longer counts
+    against the eight, and a kill gets 60 s, not the shear's 30.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

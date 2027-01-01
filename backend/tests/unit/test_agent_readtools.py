@@ -1790,10 +1790,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (PUPPETS_PLAN.md §4). Data only, no card yet.
         # v2 each: a `show` card (the cast strip; the new drawing talking with Keep).
         # v3 each: `look` renders one to judge and `name` renames it, so jerv can iterate.
+        # puppets v4: keep on an unsaved change saves it over its puppet.
         "puppets.tool": (
             "puppets",
-            3,
-            "a55c7b999008eef3197d83e5a1f980b9966054b2099edfc62a81be1a1c7a0d18",
+            4,
+            "74ca6a7291d3461497aa288a43428a4f79eb027faae1a8b492158bd193f1f599",
         ),
         "generate_puppet.tool": (
             "generate_puppet",

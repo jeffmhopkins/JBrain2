@@ -133,7 +133,9 @@ def _on_page(rig: str, key: str) -> str:
         return ""
 
 
-def _out(puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True) -> dict[str, Any]:
+def _out(
+    puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True, change_of: str | None = None
+) -> dict[str, Any]:
     key = page_key(puppet.key)
     return {
         "id": puppet.key,
@@ -154,11 +156,13 @@ def _out(puppet: puppets.Puppet, *, prompt: str = "", kept: bool = True) -> dict
         "seed": puppet.seed,
         "kept": kept,
         "locked": puppet.locked,
+        # The puppet this is a change to, not saved yet: the screen shows that puppet Modified.
+        "change_of": change_of,
     }
 
 
 def _stored(p: StoredPuppet) -> dict[str, Any]:
-    return _out(p.puppet, prompt=p.prompt, kept=p.kept)
+    return _out(p.puppet, prompt=p.prompt, kept=p.kept, change_of=p.parent)
 
 
 async def find(repo: PuppetRepo, ctx: SessionContext, puppet_id: str) -> puppets.Puppet | None:
@@ -313,6 +317,8 @@ class UpdateBody(BaseModel):
     # One of the voices the list carries (`voices`); an id outside it would speak in the speech
     # service's default voice instead, so it is refused rather than kept.
     voice: str | None = Field(default=None, max_length=64)
+    # Save as new: a change to a puppet becomes a puppet of its own.
+    detach: bool = False
 
 
 @router.get("/{puppet_id}")
@@ -661,7 +667,10 @@ async def generate(
                     roster = []
                 if qwen := puppets.qwen_voice(drawn.voice, drawn.seed, roster):
                     drawn = replace(drawn, voice=qwen)
-            job.puppet = _stored(await repo.add_draft(ctx, drawn, body.words))
+            # A change is the puppet modified, saved over it or as a new one later.
+            job.puppet = _stored(
+                await repo.add_draft(ctx, drawn, body.words, change_of=body.start_from or None)
+            )
             job.status = "done"
         except (NoRoomError, ModelNotInstalledError, RenderValidationError) as e:
             job.status, job.error = "failed", f"The image model can't paint right now: {e}"
@@ -732,11 +741,26 @@ async def update_puppet(
     ):
         raise HTTPException(status_code=422, detail="no such voice")
     stored = await repo.update(
-        ctx_for(principal), _owned(puppet_id), name=body.name, kept=body.kept, voice=body.voice
+        ctx_for(principal),
+        _owned(puppet_id),
+        name=body.name,
+        kept=body.kept,
+        voice=body.voice,
+        detach=body.detach,
     )
     if stored is None:
         raise HTTPException(status_code=404, detail="no such puppet")
     return _stored(stored)
+
+
+@router.post("/{puppet_id}/save")
+async def save_change(puppet_id: str, principal: PrincipalDep, repo: RepoDep) -> dict[str, Any]:
+    """Save a change over the puppet it changes, which keeps its id: a video made with the
+    puppet is made again with the saved look. The answer is that puppet."""
+    saved = await repo.save_over(ctx_for(principal), _owned(puppet_id))
+    if saved is None:
+        raise HTTPException(status_code=404, detail="no such change to save")
+    return _stored(saved)
 
 
 @router.delete("/{puppet_id}", status_code=204)
