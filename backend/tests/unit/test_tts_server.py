@@ -1133,9 +1133,14 @@ def test_mouth_cues_come_from_rhubarb_with_the_words(
     assert argv.rstrip().endswith("Hello there")
 
 
+def _tone(n: int, level: int = 8000) -> list[int]:
+    # An 800 Hz square wave: voiced by its zero crossings, as a vowel is.
+    return [level if i % 20 < 10 else -level for i in range(n)]
+
+
 def test_a_cue_on_silence_rests_and_speech_keeps_its_shape(server: types.ModuleType) -> None:
     # 0.1 s of silence, then 0.1 s of a loud tone, at 16 kHz.
-    wav = _pcm_wav([0] * 1600 + [8000 if i % 20 < 10 else -8000 for i in range(1600)])
+    levels = server._levels(_pcm_wav([0] * 1600 + _tone(1600)))
     cues = [
         {"start": 0.0, "end": 0.1, "value": "C"},
         {"start": 0.1, "end": 0.2, "value": "D"},
@@ -1144,10 +1149,123 @@ def test_a_cue_on_silence_rests_and_speech_keeps_its_shape(server: types.ModuleT
         {"start": 0.2, "end": 0.4, "value": "C"},
         {"start": 0.0, "end": 0.13, "value": "B"},
     ]
-    rested = [c["value"] for c in server._rest_on_silence(cues, wav)]
-    assert rested == ["X", "D", "A", "E", "C", "X"]
-    unread = server._rest_on_silence([{"start": 0, "end": 1, "value": "C"}], b"nope")
+    rested = server._rest_on_silence(cues, levels)
+    assert [c["value"] for c in rested] == ["X", "D", "A", "E", "C", "X", "B"]
+    # The B ran from the pause into the tone: it rests only until the tone starts.
+    assert rested[-2:] == [
+        {"start": 0.0, "end": 0.09, "value": "X"},
+        {"start": 0.09, "end": 0.13, "value": "B"},
+    ]
+    unread_levels = server._levels(b"nope")
+    unread = server._rest_on_silence([{"start": 0, "end": 1, "value": "C"}], unread_levels)
     assert unread[0]["value"] == "C"
+
+
+def test_a_word_running_into_a_pause_rests_for_the_pause(server: types.ModuleType) -> None:
+    levels = server._levels(_pcm_wav(_tone(3200) + [0] * 4800))
+    rested = server._rest_on_silence([{"start": 0.0, "end": 0.5, "value": "C"}], levels)
+    # To the end of the last window the tone still reaches into.
+    assert rested == [
+        {"start": 0.0, "end": 0.21, "value": "C"},
+        {"start": 0.21, "end": 0.5, "value": "X"},
+    ]
+
+
+def test_a_quiet_voice_keeps_its_words(server: types.ModuleType) -> None:
+    """A cloned voice about 6 dB under Kokoro: its softer words sat under the old fixed
+    threshold, and the mouth rested on them. The line's own loud level sets the bar."""
+    loud, soft = _tone(8000, 1600), _tone(3200, 250)  # RMS about 0.05 and 0.008
+    levels = server._levels(_pcm_wav(loud + soft + [0] * 3200))
+    cues = [
+        {"start": 0.0, "end": 0.5, "value": "D"},
+        {"start": 0.5, "end": 0.7, "value": "C"},
+        {"start": 0.7, "end": 0.9, "value": "C"},
+    ]
+    assert [c["value"] for c in server._rest_on_silence(cues, levels)] == ["D", "C", "X"]
+
+
+def _syllables(count: int, *, hiss: bool = False) -> list[int]:
+    # Syllables 0.3 s apart, each swelling to its peak and falling away, over a quiet floor.
+    out: list[int] = []
+    for _ in range(count):
+        for i in range(4800):
+            level = 200 + int(7800 * max(0.0, 1 - abs(i - 2400) / 1600))
+            out.append(level if (i % 2 if hiss else i % 20 < 10) else -level)
+    return out
+
+
+def test_syllable_peaks_are_the_voiced_swells(server: types.ModuleType) -> None:
+    peaks = server._syllable_peaks(server._levels(_pcm_wav(_syllables(3))))
+    assert [round(p, 2) for p in peaks] == pytest.approx([0.15, 0.45, 0.75], abs=0.02)
+    assert server._syllable_peaks(server._levels(_pcm_wav(_syllables(3, hiss=True)))) == []
+    assert server._syllable_peaks([]) == []
+
+
+def test_a_held_b_or_a_rest_opens_on_each_syllable(server: types.ModuleType) -> None:
+    """On a cloned voice Rhubarb held B, the near-shut consonant, through loud vowels: the
+    mouth looked shut while the voice was loudest (2027-01-01)."""
+    levels = server._levels(_pcm_wav(_syllables(4)))
+    cues = [
+        {"start": 0.0, "end": 0.6, "value": "B"},
+        {"start": 0.6, "end": 0.9, "value": "X"},
+        {"start": 0.9, "end": 1.2, "value": "A"},
+    ]
+    opened = server._open_syllables(cues, levels)
+    values = [c["value"] for c in opened]
+    assert values == ["B", "C", "B", "C", "B", "X", "C", "X", "A"]
+    first = opened[1]
+    assert first["end"] - first["start"] == pytest.approx(server.MOUTH_OPEN_S, abs=0.011)
+    assert first["start"] < 0.15 < first["end"]
+    # One span each, no gaps, no overlaps.
+    assert all(a["end"] == b["start"] for a, b in zip(opened, opened[1:], strict=False))
+    assert cues[0] == {"start": 0.0, "end": 0.6, "value": "B"}
+
+
+def test_a_short_b_and_the_other_shapes_stay(server: types.ModuleType) -> None:
+    levels = server._levels(_pcm_wav(_syllables(2)))
+    cues = [
+        {"start": 0.0, "end": 0.1, "value": "B"},
+        {"start": 0.1, "end": 0.2, "value": "B"},
+        {"start": 0.2, "end": 0.4, "value": "G"},
+        {"start": 0.4, "end": 0.6, "value": "D"},
+    ]
+    assert server._open_syllables(cues, levels) == cues
+
+
+def test_a_c_near_the_edge_of_a_cue_takes_the_sliver(server: types.ModuleType) -> None:
+    levels = server._levels(_pcm_wav(_syllables(1)))
+    opened = server._open_syllables([{"start": 0.1, "end": 0.35, "value": "X"}], levels)
+    assert [c["value"] for c in opened] == ["C", "X"]
+    assert opened[0]["start"] == 0.1
+
+
+def test_a_vowel_held_over_a_pause_between_two_words_rests_for_the_pause(
+    server: types.ModuleType,
+) -> None:
+    levels = server._levels(_pcm_wav(_tone(1600) + [0] * 4800 + _tone(1600)))
+    rested = server._rest_on_silence([{"start": 0.05, "end": 0.45, "value": "C"}], levels)
+    assert [c["value"] for c in rested] == ["C", "X", "C"]
+    assert rested[1]["start"] == pytest.approx(0.11) and rested[1]["end"] == pytest.approx(0.39)
+
+
+def test_each_peak_in_a_held_b_opens_though_the_first_split_it(server: types.ModuleType) -> None:
+    # Two peaks 0.12 s apart: the second must not see the short B the first one left.
+    levels = [(0.001, 0.05)] * 40
+    for k, rms in ((4, 0.1), (16, 0.1)):
+        levels[k] = (rms, 0.05)
+    opened = server._open_syllables([{"start": 0.0, "end": 0.3, "value": "B"}], levels)
+    assert [c["value"] for c in opened] == ["C", "B"]
+    assert opened == [
+        {"start": 0.0, "end": 0.23, "value": "C"},
+        {"start": 0.23, "end": 0.3, "value": "B"},
+    ]
+
+
+def test_room_tone_on_a_mostly_silent_line_is_no_syllable(server: types.ModuleType) -> None:
+    hum = _tone(30000, 30)  # RMS about 0.001, under the quiet floor
+    levels = server._levels(_pcm_wav(hum + _tone(1300)))
+    assert server._loud_level(levels) < server.MOUTH_QUIET_FLOOR
+    assert all(p > 1.8 for p in server._syllable_peaks(levels))
 
 
 def _held_rhubarb(tmp_path: Path, *, phonetic_moves: bool) -> Path:

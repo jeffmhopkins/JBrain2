@@ -1603,11 +1603,35 @@ MOUTH_MAX_BYTES = 16 * 1024 * 1024
 MOUTH_TEXT_CHARS = 2000
 MOUTH_SHAPES = frozenset("ABCDEFGHX")
 # Rhubarb sometimes lays a vowel over a pause, which opened a puppet's mouth on silence (owner
-# review, 2026-12-30). A cue whose 20 ms windows are mostly under this RMS is a rest: Kokoro's
-# pauses measure under 0.006 and its quietest speech over 0.02. Mostly, not all: a long cue
-# that runs from a word's tail into the pause after it still sits on silence.
+# review, 2026-12-30). A 20 ms window under this RMS is quiet: Kokoro's pauses measure under
+# 0.006 and its quietest speech over 0.02. A cloned voice speaks about 6 dB quieter, and there
+# the same line rested the mouth on whole words ("The Keeper's Light", 2027-01-01: "the mouth
+# movement often doesn't match the vocals"), so the line's own loud level lowers it to an
+# eighth of that level, never under the floor. A cue quiet all through rests; one that runs
+# from a word into a pause (or out of one) rests only for the quiet part.
 MOUTH_QUIET_RMS = 0.01
+MOUTH_QUIET_FLOOR = 0.003
+MOUTH_QUIET_SHARE = 1 / 8
 MOUTH_QUIET_WINDOW = CED_RATE // 50
+MOUTH_HOP = CED_RATE // 100
+MOUTH_TRIM_S = 0.06
+# A quiet run inside a cue rests only when it is this long between loud windows (a silence of
+# about 0.17 s, since the edge windows reach into it): shorter ones are a stop's closure inside
+# a word, which the driver would merge away anyway.
+MOUTH_PAUSE_S = 0.15
+# Rhubarb's word recognizer reads a cloned voice poorly: on that video it held B, its near-shut
+# consonant, through 47% of the loud voiced moments (the vowel at each syllable's peak), the
+# 0.8 s of "clock struck" among them, so the mouth looked shut while the voice was loudest. A
+# syllable's peak (a window within 12 dB of the line's loud level, voiced by its zero crossings,
+# the loudest within 70 ms) that lands on a rest or on a B held MOUTH_OPEN_B_S or longer opens
+# to C for MOUTH_OPEN_S around it. A short B is a consonant or an "ee" and stays, and so do A and
+# G, the closures and f/v a face must show.
+MOUTH_PEAK_SHARE = 0.25
+MOUTH_VOICED_ZCR = 0.12
+MOUTH_PEAK_SPAN_S = 0.07
+MOUTH_PEAK_GAP_S = 0.09
+MOUTH_OPEN_B_S = 0.2
+MOUTH_OPEN_S = 0.12
 # What a read that never moved looks like (`_held`).
 MOUTH_HELD_S = 1.0
 MOUTH_MIN_SPEECH_S = 0.8
@@ -1641,16 +1665,19 @@ def mouth_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
             clip.write_bytes(wav)
             if text.strip():
                 words.write_text(text[:MOUTH_TEXT_CHARS], encoding="utf-8")
+            levels = _levels(wav)
             cues = _rhubarb(clip, words if text.strip() else None, deadline)
-            if cues is None or not _held(cues := _rest_on_silence(cues, wav)):
-                return cues
+            if cues is None:
+                return None
+            if not _held(cues := _rest_on_silence(cues, levels)):
+                return _open_syllables(cues, levels)
             if deadline - time.monotonic() < RHUBARB_RETRY_MIN_S:
                 return None
             print("[mouth] one shape held over the line; read phonetically", file=sys.stderr)
             again = _rhubarb(clip, None, deadline, phonetic=True)
-            if again is None or _held(again := _rest_on_silence(again, wav)):
+            if again is None or _held(again := _rest_on_silence(again, levels)):
                 return None
-            return again
+            return _open_syllables(again, levels)
     finally:
         _rhubarb_lock.release()
 
@@ -1702,24 +1729,129 @@ def _held(cues: list[dict[str, Any]]) -> bool:
     return seconds >= MOUTH_MIN_SPEECH_S and len(said) < seconds * MOUTH_MIN_RATE
 
 
-def _rest_on_silence(cues: list[dict[str, Any]], wav: bytes) -> list[dict[str, Any]]:
-    """`cues` with every one that falls on silence turned to a rest. A cue past the readable
-    audio, or a clip that won't read, keeps what Rhubarb said."""
-    samples = _wav_samples(wav)
-    if not samples:
+Levels = list[tuple[float, float]]
+
+
+def _levels(wav: bytes) -> Levels:
+    """Each MOUTH_HOP of a WAV as the RMS and zero-crossing rate of the MOUTH_QUIET_WINDOW from
+    there; empty for a clip that won't read."""
+    samples = _wav_samples(wav) or []
+    out: Levels = []
+    for at in range(0, max(0, len(samples) - MOUTH_QUIET_WINDOW + 1), MOUTH_HOP):
+        part = samples[at : at + MOUTH_QUIET_WINDOW]
+        rms = (sum(v * v for v in part) / len(part)) ** 0.5
+        crossings = sum(1 for a, b in zip(part, part[1:]) if (a < 0) != (b < 0))
+        out.append((rms, crossings / len(part)))
+    return out
+
+
+def _loud_level(levels: Levels) -> float:
+    ranked = sorted(rms for rms, _ in levels)
+    return ranked[int(len(ranked) * 0.9)] if ranked else 0.0
+
+
+def _quiet_bar(levels: Levels) -> float:
+    return min(MOUTH_QUIET_RMS, max(MOUTH_QUIET_FLOOR, _loud_level(levels) * MOUTH_QUIET_SHARE))
+
+
+def _said_spans(start: float, end: float, loud: list[int]) -> list[tuple[float, float]]:
+    """Where a cue from `start` to `end` is spoken, from its loud windows: a quiet run of
+    MOUTH_TRIM_S at either end, or MOUTH_PAUSE_S inside, is left out."""
+    hop, window = MOUTH_HOP / CED_RATE, MOUTH_QUIET_WINDOW / CED_RATE
+    spans = [[loud[0] * hop, loud[0] * hop + window]]
+    for k in loud[1:]:
+        if k * hop - spans[-1][1] >= MOUTH_PAUSE_S:
+            spans.append([k * hop, k * hop + window])
+        else:
+            spans[-1][1] = k * hop + window
+    if spans[0][0] - start < MOUTH_TRIM_S:
+        spans[0][0] = start
+    if end - spans[-1][1] < MOUTH_TRIM_S:
+        spans[-1][1] = end
+    return [(round(max(start, a), 3), round(min(end, b), 3)) for a, b in spans]
+
+
+def _rest_on_silence(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """`cues` with the quiet in each turned to a rest: a cue quiet all through rests, and a
+    quiet run of MOUTH_TRIM_S or more at its start or end, or MOUTH_PAUSE_S inside it (a
+    vowel Rhubarb held from one word over a pause into the next), is split off as a rest. A
+    cue past the readable audio, or a clip that won't read, keeps what Rhubarb said."""
+    if not levels:
         return cues
+    quiet = _quiet_bar(levels)
+    hop, window = MOUTH_HOP / CED_RATE, MOUTH_QUIET_WINDOW / CED_RATE
+    last = len(levels) - 1
+    out: list[dict[str, Any]] = []
     for cue in cues:
-        lo, hi = int(cue["start"] * CED_RATE), int(cue["end"] * CED_RATE)
-        if cue["value"] in "AX" or hi > len(samples) or hi <= lo:
+        start, end = cue["start"], cue["end"]
+        lo, hi = round(start / hop), round((end - window) / hop)
+        if cue["value"] in "AX" or end - start <= 0 or end > len(levels) * hop + window:
+            out.append(cue)
             continue
-        levels = sorted(
-            (sum(v * v for v in part) / len(part)) ** 0.5
-            for at in range(lo, max(lo + 1, hi - MOUTH_QUIET_WINDOW + 1), MOUTH_QUIET_WINDOW // 2)
-            if (part := samples[at : at + MOUTH_QUIET_WINDOW])
-        )
-        if levels[len(levels) // 2] < MOUTH_QUIET_RMS:
-            cue["value"] = "X"
-    return cues
+        loud = [k for k in range(lo, max(lo + 1, hi + 1)) if levels[min(k, last)][0] >= quiet]
+        if not loud:
+            out.append({**cue, "value": "X"})
+            continue
+        at = start
+        for a, b in _said_spans(start, end, loud):
+            if a > at:
+                out.append({"start": at, "end": a, "value": "X"})
+            out.append({**cue, "start": a, "end": b})
+            at = b
+        if at < end:
+            out.append({"start": at, "end": end, "value": "X"})
+    return out
+
+
+def _syllable_peaks(levels: Levels) -> list[float]:
+    """The middle of each voiced syllable's loudest window, in seconds. Never under the quiet
+    bar, so a line that is mostly pause can't count its room tone."""
+    floor = max(_loud_level(levels) * MOUTH_PEAK_SHARE, _quiet_bar(levels))
+    span = round(MOUTH_PEAK_SPAN_S * CED_RATE / MOUTH_HOP)
+    gap = round(MOUTH_PEAK_GAP_S * CED_RATE / MOUTH_HOP)
+    peaks: list[int] = []
+    for k, (rms, zcr) in enumerate(levels):
+        if rms < floor or zcr > MOUTH_VOICED_ZCR:
+            continue
+        if rms < max(r for r, _ in levels[max(0, k - span) : k + span + 1]):
+            continue
+        if peaks and k - peaks[-1] < gap:
+            if rms > levels[peaks[-1]][0]:
+                peaks[-1] = k
+            continue
+        peaks.append(k)
+    return [(k * MOUTH_HOP + MOUTH_QUIET_WINDOW / 2) / CED_RATE for k in peaks]
+
+
+def _open_syllables(cues: list[dict[str, Any]], levels: Levels) -> list[dict[str, Any]]:
+    """`cues` with a C over each syllable's peak that fell on a rest or a long-held B. Whether
+    a B is held is read from Rhubarb's cue, before any peak split it."""
+    peaks = _syllable_peaks(levels) if levels else []
+    half = MOUTH_OPEN_S / 2
+    out: list[dict[str, Any]] = []
+    for cue in cues:
+        start, end = cue["start"], cue["end"]
+        held_b = cue["value"] == "B" and end - start >= MOUTH_OPEN_B_S
+        opens: list[list[float]] = []
+        if cue["value"] == "X" or held_b:
+            for peak in (p for p in peaks if start <= p < end):
+                lo, hi = max(start, peak - half), min(end, peak + half)
+                if opens and lo <= opens[-1][1] + 0.02:
+                    opens[-1][1] = hi
+                else:
+                    opens.append([lo, hi])
+        at = start
+        for lo, hi in opens:
+            # A sliver left either side would only flicker, so the C takes it.
+            lo = at if lo - at < 0.02 else round(lo, 3)
+            hi = end if end - hi < 0.02 else round(hi, 3)
+            if lo > at:
+                out.append({**cue, "start": at, "end": lo})
+            out.append({"start": lo, "end": hi, "value": "C"})
+            at = hi
+        if at < end or not opens:
+            out.append({**cue, "start": at} if opens else dict(cue))
+    return out
 
 
 # BiRefNet-lite (MIT, onnx-community/BiRefNet_lite-ONNX), baked at /opt/birefnet by
