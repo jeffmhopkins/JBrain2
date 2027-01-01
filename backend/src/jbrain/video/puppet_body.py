@@ -153,13 +153,14 @@ MID_LOOK = "the arms partway between hanging at rest and this pose: {want}"
 # How many pixels of the face, past DIFF_LEVEL, a pose may change before it is thrown away:
 # the mouths are laid over the face, and a face the pose moved would show them off it.
 FACE_HELD_PX = 120
-# Changes to the face thinner than this, in pixels, are not counted. The image model paints
-# at its own size, a little off the source's shape, so resized back its picture sits a pixel or
-# so off, and the 9B repaints a face's fine lines a pixel differently: counted from 3 pixels up,
-# that threw away the 9B's wave, explain and point three times each as "moved the face" on the
-# box (2027-01-01) with the face unchanged. Test poses' kept faces count none from 5 up, where
-# a face moved by six pixels still counts thousands.
-FACE_SPECK_PX = 5
+# How far, in pixels, a pose's face pixel may sit from the body's and still count as the same.
+# The image model paints at its own size, a little off the source's shape (880 by 1184 for a
+# 768 by 1024 picture), so resized back its picture sits a pixel or so off, and the 9B redraws a
+# face's fine lines a pixel differently. Compared pixel for pixel, that threw away the 9B's
+# wave, explain and point three times each as "moved the face" on the box (2027-01-01) with the
+# face unchanged. Each pose pixel is held to the nearest match within this reach instead, so a
+# line drawn where the body has none still counts, however thin.
+FACE_REACH_PX = 2
 # A pose's changes grow this far and are feathered this much into the body's own pixels, its
 # box has this much room around them, and fewer than this many changed pixels mean the edit
 # left the arms alone.
@@ -297,8 +298,19 @@ def in_body(frame: Box, box: Box) -> Box:
 
 
 def face_moved(body: Image.Image, pose: Image.Image, face: Box) -> bool:
-    """Whether the pose changed the face the mouths lie on."""
-    changed = moved(body.crop(_t(face)), pose.crop(_t(face)), opening=FACE_SPECK_PX)
+    """Whether the pose changed the face the mouths lie on: pixels of the pose's face with no
+    match in the body's within FACE_REACH_PX."""
+    seen = pose.crop(_t(face)).convert("RGB")
+    near: Image.Image | None = None
+    for dx in range(-FACE_REACH_PX, FACE_REACH_PX + 1):
+        for dy in range(-FACE_REACH_PX, FACE_REACH_PX + 1):
+            at = (face.x1 + dx, face.y1 + dy, face.x2 + dx, face.y2 + dy)
+            r, g, b = ImageChops.difference(body.crop(at).convert("RGB"), seen).split()
+            off = ImageChops.lighter(ImageChops.lighter(r, g), b)
+            near = off if near is None else ImageChops.darker(near, off)
+    assert near is not None
+    cut = [0] * (pp.DIFF_LEVEL + 1) + [255] * (255 - pp.DIFF_LEVEL)
+    changed = near.point(cut).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     return changed.histogram()[255] > FACE_HELD_PX
 
 

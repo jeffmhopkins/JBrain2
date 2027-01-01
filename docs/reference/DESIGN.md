@@ -3856,7 +3856,7 @@ the New chip on a draft. The prompt is open text and never a form of fixed choic
 
 - Idle, the stage only says who is on it ("On stage: Tinker Tom"). A draft brings its name
   with **New** and **Say something**, whose one **Say** button speaks the line (the puppet's
-  hello when the box is empty), is **Stop** while it talks, and plays a line the phone held back
+  hello when the box is empty), is **Stop** while it talks (Enter too), and plays a line the phone held back if the words are unchanged
   (owner, 2027-01-01: "Play button and say seem redundant?"), then **Keep** (violet) and **Try
   again**, then a whole row, **Something off? Edit this draft**, that opens the Edit tab on it.
 - **Look**: five cards in a radio group, each its name over what it is (Drawing, drawn shapes,

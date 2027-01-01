@@ -552,22 +552,31 @@ async def test_a_waist_up_painting_counts_its_pictures_through_repaints_and_drop
     assert bar[-1] == (len(inner.calls), len(inner.calls))
 
 
-def test_a_face_a_pixel_or_two_off_is_held_but_a_moved_or_changed_one_is_not() -> None:
-    body = _figure()
-    face = pb.Box(284, 90, 484, 350)
-    # A painted face's fine detail, which a slide of a pixel or two shows all over.
-    grain = Image.effect_noise((20, 26), 120).resize((200, 260), Image.Resampling.NEAREST)
-    body.paste(Image.merge("RGB", (grain, grain, grain)), (284, 90))
+def test_a_face_a_pixel_off_is_held_but_a_moved_or_redrawn_one_is_not() -> None:
+    """The 9B's picture, resized back, sits a pixel off and its fine lines a pixel over; a
+    drawn face's thin lines moved, or the whole face moved, still count."""
 
-    def slid(dx: int) -> Image.Image:
-        return body.transform(body.size, Image.Transform.AFFINE, (1, 0, -dx, 0, 1, -1))
+    def drawn(brow: int = 0, mouth: int = 0, shift: int = 0) -> Image.Image:
+        img = Image.new("RGB", (240, 300), (230, 190, 160))
+        d = ImageDraw.Draw(img)
+        for cx in (80 + shift, 160 + shift):
+            d.line((cx - 25, 100 + brow, cx + 25, 100 + brow), fill=(20, 20, 20), width=3)
+            d.ellipse((cx - 12, 120, cx + 12, 144), outline=(20, 20, 20), width=3)
+        d.line((80 + shift, 220 + mouth, 160 + shift, 220 + mouth), fill=(20, 20, 20), width=3)
+        return img
 
-    # The image model's picture, resized back, sits a pixel or two off the source.
-    assert not pb.face_moved(body, slid(2), face)
-    assert pb.face_moved(body, slid(8), face)
-    changed = body.copy()
-    ImageDraw.Draw(changed).rectangle((340, 150, 430, 230), fill=(20, 200, 40))
-    assert pb.face_moved(body, changed, face)
+    face = pb.Box(20, 20, 220, 280)
+    body = drawn()
+    assert not pb.face_moved(body, drawn(shift=1), face)
+    assert not pb.face_moved(body, drawn(shift=2), face)
+    assert pb.face_moved(body, drawn(brow=-15, mouth=15), face)
+    assert pb.face_moved(body, drawn(shift=10), face)
+    # A clay face's fine texture, which a slide of two pixels shows all over when compared pixel
+    # for pixel.
+    grain = Image.effect_noise((24, 30), 120).resize((240, 300))
+    clay = Image.merge("RGB", (grain, grain, grain))
+    slid = clay.transform(clay.size, Image.Transform.AFFINE, (1, 0, -2, 0, 1, -1))
+    assert not pb.face_moved(clay, slid, face)
 
 
 async def test_arms_are_painted_on_who_the_face_reads_as() -> None:

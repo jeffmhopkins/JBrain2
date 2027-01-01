@@ -270,7 +270,12 @@ export function PuppetsScreen() {
 
   const shown = fresh ?? current;
   const shownId = useRef<string | null>(null);
-  const held = useRef<{ id: string; el: HTMLAudioElement; out: PuppetSaid } | null>(null);
+  const held = useRef<{
+    id: string;
+    el: HTMLAudioElement;
+    out: PuppetSaid;
+    words: string;
+  } | null>(null);
   shownId.current = shown?.id ?? null;
 
   // The Edit tab's picks belong to the puppet they were made on.
@@ -662,10 +667,12 @@ export function PuppetsScreen() {
     }
   }
 
-  function playHeld(): boolean {
+  /** Play the line the phone held back, if it is the one being asked for again: words typed
+   *  since are a new line, to be voiced. */
+  function playHeld(words: string): boolean {
     const line = held.current;
     held.current = null;
-    if (!line || line.id !== shown?.id) return false;
+    if (!line || line.id !== shown?.id || line.words !== words) return false;
     setError(null);
     setSaid(line.out);
     setAudio(line.el);
@@ -705,7 +712,7 @@ export function PuppetsScreen() {
         setAudio(null);
         setSaid(null);
         if (err instanceof DOMException && err.name === "NotAllowedError" && alive.current) {
-          held.current = { id: asked, el, out };
+          held.current = { id: asked, el, out, words };
           setError("The phone held the sound back. Tap Say to hear it.");
         } else if (
           alive.current &&
@@ -937,8 +944,9 @@ export function PuppetsScreen() {
         className="pup-say"
         onSubmit={(e) => {
           e.preventDefault();
+          const ask = line.trim() || greeting;
           if (talking) stop();
-          else if (!playHeld()) void say(line || greeting);
+          else if (!playHeld(ask.slice(0, SAY_MAX))) void say(ask);
         }}
       >
         <input

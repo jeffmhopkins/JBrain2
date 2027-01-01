@@ -902,6 +902,23 @@ describe("PuppetsScreen when things go sideways", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
+  it("a new line typed after the phone held one back is voiced, not the held one", async () => {
+    const say = vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("refused", "NotAllowedError"),
+    );
+    render(<PuppetsScreen />);
+    await screen.findByText("On stage: Tinker Tom");
+    editTab();
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tap Say to hear it.");
+    fireEvent.change(screen.getByLabelText("Say something"), {
+      target: { value: "Something else" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Say" }));
+    await waitFor(() => expect(say).toHaveBeenLastCalledWith("tom", "Something else"));
+  });
+
   it("a line the phone can't play says so instead of ending silently", async () => {
     vi.spyOn(api, "puppetSay").mockResolvedValue(SAID);
     vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
