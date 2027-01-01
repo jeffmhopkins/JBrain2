@@ -519,7 +519,7 @@ async def test_local_route_serializes_the_fan() -> None:
     assert await _svc("local", "flash-next")._effective_max_parallel(None) == 1
     assert await _svc("local", None)._effective_max_parallel(None) == 1
     # Gufo decodes several streams together, so its fan runs MAX_PARALLEL at once beside jerv.
-    assert await _svc("local", "gufo")._effective_max_parallel(None) == MAX_PARALLEL == 5
+    assert await _svc("local", "gufo")._effective_max_parallel(None) == MAX_PARALLEL == 8
     assert await _svc("local", "gufo")._effective_max_parallel(2) == 2
     assert await _svc("local", "gufo")._effective_max_parallel(99) == MAX_PARALLEL
 
