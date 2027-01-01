@@ -365,8 +365,10 @@ const lookAhead = (b, to) => {
 
 /** Why the bot may not dig `loc` to climb, or null if it may: B1a's rules for any break
  * (natural, unprotected, inside the window the points were sent for, and a tool that gets
- * its drop) and climbRefusal's. */
-const climbBlocked = (b, loc) => {
+ * its drop) and climbRefusal's. With `hand`, soft stone is dug bare-handed, its drop lost:
+ * a hop's last try, where the alternative is standing stuck at the bottom of a pit (the
+ * box, 2027-01-01: a new body spent its first day in a stone hollow by its spawn). */
+const climbBlocked = (b, loc, hand = false) => {
   const id = b.dimension.getBlock(loc)?.typeId;
   const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
   // A waterlogged block (a slab, a fence, a leaf) holds water under its own name.
@@ -377,20 +379,20 @@ const climbBlocked = (b, loc) => {
   if (!protect.loaded || !R.inWindow(protect.center, spot)) return "the protected points don't cover it";
   if (R.isProtected(spot, protectedPoints(b))) return "it is near a protected point";
   const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
-  return tool.missing ? `needs a ${tool.missing}` : null;
+  return tool.missing && !(hand && R.byHand(id)) ? `needs a ${tool.missing}` : null;
 };
 
 /** A climb at the face ahead (or, `down`, off the canopy underfoot): its blocks, every
  * one checked before the first is dug, or null when there is no face to step onto or any
  * of them may not be dug. */
-const climbStart = (b, to, tick, down = false) => {
+const climbStart = (b, to, tick, down = false, hand = false) => {
   const idAt = (x, y, z) => b.dimension.getBlock({ x, y, z })?.typeId;
   const plan = down ? R.descendPlan(b.location, idAt) : R.climbPlan(b.location, to, idAt);
   if (!plan) return null;
   for (const loc of plan.blocks) {
-    if (!R.passable(b.dimension.getBlock(loc)?.typeId) && climbBlocked(b, loc)) return null;
+    if (!R.passable(b.dimension.getBlock(loc)?.typeId) && climbBlocked(b, loc, hand)) return null;
   }
-  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat) };
+  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat), hand };
 };
 
 /** One loop of a climb: a block being dug that is now open was taken; then the first
@@ -403,15 +405,17 @@ const climbStep = (b, c, tick) => {
     // Still the block it began on: the dig goes on, for as long as any natural block takes
     // with its tool. Past that it was dug and the same kind fell back in (gravel on
     // gravel), so it is checked and dug again. Another kind is a new block at once.
-    if (now === c.curId && tick - c.since < R.REDIG_TICKS) return null;
+    if (now === c.curId && tick - c.since < c.redig) return null;
     if (now !== c.curId) tookBlock(b, c.cur, tick);
     c.cur = null;
   }
   const loc = c.blocks.find((l) => !R.passable(b.dimension.getBlock(l)?.typeId));
   if (!loc) return "done";
-  if (climbBlocked(b, loc)) return "fail";
+  if (climbBlocked(b, loc, c.hand)) return "fail";
   const id = b.dimension.getBlock(loc)?.typeId;
-  toHotbar(b, R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b)).slot ?? -1);
+  const tool = R.bestTool(String(id).replace(/^minecraft:/, ""), slots(b));
+  toHotbar(b, tool.slot ?? -1);
+  c.redig = tool.missing ? R.HAND_REDIG_TICKS : R.REDIG_TICKS;
   b.lookAtBlock?.(loc);
   b.breakBlock(loc);
   c.cur = loc;
@@ -526,7 +530,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       s.move = d.walk;
       if (d.act === "jump") b.jump();
       if (d.act === "climb") {
-        const plan = climb && s.turn !== -1 && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
+        const plan = climb && s.turn !== -1 && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick, false, s.tries >= tries - 1) : null;
         if (!plan) return fail(b);
         b.stopMoving();
         s.climbs += 1;

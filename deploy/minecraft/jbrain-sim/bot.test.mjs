@@ -424,6 +424,21 @@ test("a climb never digs a player's block, near a protected point, without a pic
   }
 });
 
+test("with no pickaxe, a hop's last try digs soft stone by hand to climb out", () => {
+  const bot = face();
+  bot.inventory.setItem(20, undefined);
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  for (let i = 0; i < 400 && !bot.breaking.length && !final("g"); i++) {
+    // The points stay fresh, as the backend sends them before each verb.
+    if (i % 20 === 0) protectNone();
+    loops(1);
+  }
+  assert.deepEqual(bot.breaking, [{ x: 1, y: 65, z: 0 }], JSON.stringify(final("g")));
+  // The pathed headings were all tried first, at every length.
+  assert.ok(bot.navigations.length >= R.HOP_TRIES * R.DETOUR_TURNS.length);
+});
+
 test("a climb digs again what falls back in, checking it first", () => {
   const bot = face();
   protectNone();
