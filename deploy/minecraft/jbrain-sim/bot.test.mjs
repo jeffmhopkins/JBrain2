@@ -258,6 +258,22 @@ test("go_to {x, z} walks a long trip as hops of 16 at the standing height", () =
   assert.equal(done.obs.pos.x, 48);
 });
 
+test("a long trip is run straight at, hop by hop, pathing only where a run fails", () => {
+  const bot = direct();
+  bot.straight = true;
+  const sprints = [];
+  Object.defineProperty(bot, "isSprinting", { set: (v) => sprints.push(v), get: () => sprints.at(-1) ?? false, configurable: true });
+  send({ op: "go_to", id: "g", to: { x: R.STRAIGHT_FROM + 16, z: 0 } });
+  for (let i = 0; i < 60 && !final("g"); i++) loops(1);
+  assert.equal(final("g").status, "done", JSON.stringify(final("g")));
+  assert.equal(bot.navigations.length, 0);
+  assert.ok(bot.moves.length >= 5);
+  assert.ok(sprints.includes(true));
+  // Walked: no run left on for what comes next.
+  loops(1);
+  assert.equal(bot.isSprinting, false);
+});
+
 test("go_to stands past a tree's crown, and uses a given height as it is", () => {
   const bot = spawn();
   bot.auto = true;

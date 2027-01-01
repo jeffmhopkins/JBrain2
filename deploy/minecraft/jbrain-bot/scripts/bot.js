@@ -424,17 +424,34 @@ const climbStep = (b, c, tick) => {
  * stalled hop is tried again bent to each side (DETOUR_TURNS), then, with `direct`, walked
  * straight at with no pathing, then shorter. A hop that failed every heading at `tries`
  * lengths is stuck. */
-const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true, climb = false) => {
-  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false, move: null, climb: null, climbs: 0 };
+const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, direct = true, climb = false, straight = false) => {
+  // With `straight` (a long trip), each hop is first walked straight at, at a run (turn
+  // -1): the game's pathing winds (the box, 2027-01-01: 60 blocks of open ground at 1.5 a
+  // second, up to 20 off the line), where a straight run went 4. Pathing is the fallback.
+  const firstTurn = direct && straight ? -1 : 0;
+  const s = { len: R.HOP_MAX, tries: 0, turn: firstTurn, hop: null, last: false, move: null, climb: null, climbs: 0 };
+  const run = (b, on) => {
+    try {
+      b.isSprinting = on;
+    } catch {
+      // A body that can't sprint (too hungry) walks.
+    }
+  };
   // The direct move is the heading after the last turn.
   const headings = turns.length + (direct ? 1 : 0);
   const fail = (b) => {
     b.stopMoving();
+    run(b, false);
     if (s.climb) b.stopBreakingBlock?.();
     s.hop = null;
     s.move = null;
     s.climb = null;
     s.climbs = 0;
+    // The straight run failed: the pathed headings at the same length, no try spent.
+    if (s.turn === -1) {
+      s.turn = 0;
+      return null;
+    }
     // The hop onto the target's own column isn't bent: a detour from a block or two short
     // "arrives" at once and would start the straight try over, until the deadline.
     s.turn = s.last && s.turn < turns.length ? turns.length : s.turn + 1;
@@ -463,13 +480,15 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   const startDirect = (b, pos, tick) => {
     const to = plan(b, pos, 0);
     const first = R.directStep(R.directStart(to, pos, tick), { pos, tick, inWater: false, ...lookAhead(b, to) });
-    if (first.act === "fail" && first.why === "drop") {
+    // The straight run never digs its way: a drop or a face is pathed round instead.
+    if (first.act === "fail" && first.why === "drop" && s.turn !== -1) {
       s.hop = R.walkStart(to, pos, tick);
       s.move = R.directStart(to, pos, tick);
       if (goDown(b, tick)) return null;
     }
     if (first.act === "fail") return fail(b);
     b.moveToLocation(to, { faceTarget: true });
+    run(b, true);
     s.hop = R.walkStart(to, pos, tick);
     s.move = first.walk;
     return null;
@@ -478,7 +497,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     const pos = b.location;
     if (arrived(pos)) return "arrived";
     if (!s.hop) {
-      if (s.turn === turns.length) return startDirect(b, pos, tick);
+      if (s.turn === turns.length || s.turn === -1) return startDirect(b, pos, tick);
       const to = plan(b, pos, turns[s.turn]);
       const nav = b.navigateToLocation(to);
       // B0: a partial path leaves the bot standing still, so it counts as a failed hop.
@@ -502,12 +521,12 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     }
     if (s.move) {
       const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
-      if (d.act === "fail" && d.why === "drop" && goDown(b, tick)) return null;
+      if (d.act === "fail" && d.why === "drop" && s.turn !== -1 && goDown(b, tick)) return null;
       if (d.act === "fail") return fail(b);
       s.move = d.walk;
       if (d.act === "jump") b.jump();
       if (d.act === "climb") {
-        const plan = climb && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
+        const plan = climb && s.turn !== -1 && s.climbs < R.CLIMBS_MAX ? climbStart(b, s.hop.to, tick) : null;
         if (!plan) return fail(b);
         b.stopMoving();
         s.climbs += 1;
@@ -523,7 +542,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       // from there): another hop would be zero blocks long, so it is a failed try.
       if (s.last) return fail(b);
       if (s.move) b.stopMoving();
-      Object.assign(s, { hop: null, move: null, tries: 0, turn: 0, len: R.HOP_MAX, climbs: 0 });
+      Object.assign(s, { hop: null, move: null, tries: 0, turn: firstTurn, len: R.HOP_MAX, climbs: 0 });
       return null;
     }
     return outcome === "stuck" ? fail(b) : null;
@@ -1338,7 +1357,8 @@ const goToTask = (q, b, tick) => {
   const fresh = protect.loaded && tick - protect.loadedAt <= R.PROTECT_FRESH_TICKS;
   // The gate's spots exactly; a corner (no height) roughly, and one it can't reach is passed by.
   const leg = (to) => walker(to, (pos) => Math.hypot(pos.x - to.x, pos.z - to.z) < (to.y === undefined ? R.ARRIVE_BLOCKS : 0.7), R.HOP_TRIES, R.DETOUR_TURNS, true, false);
-  const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh && !shutOut)];
+  const far = Math.hypot(target.x - b.location.x, target.z - b.location.z) >= R.STRAIGHT_FROM;
+  const steps = [...legs.map(leg), walker(target, (pos) => R.dist(pos, target) <= R.ARRIVE_BLOCKS, R.HOP_TRIES, R.DETOUR_TURNS, true, fresh && !shutOut, far)];
   let n = 0;
   return {
     kind: "go_to",
@@ -2587,6 +2607,13 @@ const loop = () => {
         if (task.kind !== "place") b.stopMoving();
         finish(b, out[0], out[1]);
       }
+    }
+    // A run is a long walk's only: never into a mine's steps, a chase, or the next task,
+    // and hunger goes several times faster at one.
+    if (task?.kind !== "go_to" && b.isSprinting) {
+      try {
+        b.isSprinting = false;
+      } catch {}
     }
   } catch (e) {
     const t = task;
