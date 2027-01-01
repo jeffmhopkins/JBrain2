@@ -64,7 +64,7 @@ describe("useChatBackdrop", () => {
       initialProps: { id: "s1" as string | null },
     });
     // The set's first stands in until the box answers.
-    expect(result.current).toEqual({ url: `/api/images/generated/${PIC(1)}`, dim: 65 });
+    expect(result.current).toMatchObject({ url: `/api/images/generated/${PIC(1)}`, dim: 65 });
     await waitFor(() => expect(result.current?.url).toContain(PIC(2)));
     rerender({ id: "s2" });
     await waitFor(() => expect(asked).toEqual(["s1", "s2"]));
@@ -97,6 +97,88 @@ describe("useChatBackdrop", () => {
     setThemePref("mine-a");
     const { result } = renderHook(() => useChatBackdrop(null));
     expect(result.current?.url).toContain(PIC(3));
+  });
+
+  it("gives a chat another picture on a shuffle, and keeps it", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        asked.push(`${String(input)} ${String(init?.body)}`);
+        const image = String(input).endsWith("/shuffle") ? PIC(2) : PIC(1);
+        return new Response(JSON.stringify({ image_id: image }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    setOwnThemes([withPictures([PIC(1), PIC(2)])]);
+    setThemePref("mine-a");
+    const { result } = renderHook(() => useChatBackdrop("s1"));
+    await waitFor(() => expect(asked[0]).toContain("/background/pick"));
+    act(() => result.current?.shuffle?.());
+    await waitFor(() => expect(result.current?.url).toContain(PIC(2)));
+    expect(asked).toContain(
+      `/api/themes/mine-a/background/shuffle {"session_id":"s1","showing":"${PIC(1)}"}`,
+    );
+    expect(JSON.parse(localStorage.getItem("jbrain.theme.picks") ?? "{}")).toEqual({
+      "mine-a/s1": PIC(2),
+    });
+  });
+
+  it("keeps a shuffle's picture when the first pick answers after it", async () => {
+    let answerPick: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const json = (body: unknown) =>
+          new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+        if (String(input).endsWith("/shuffle")) return json({ image_id: PIC(2) });
+        if (String(input).endsWith("/pick"))
+          return new Promise<Response>((resolve) => {
+            answerPick = resolve;
+          });
+        return json({ themes: [withPictures([PIC(1), PIC(2)])] });
+      }),
+    );
+    setOwnThemes([withPictures([PIC(1), PIC(2)])]);
+    setThemePref("mine-a");
+    const { result } = renderHook(() => useChatBackdrop("s1"));
+    act(() => result.current?.shuffle?.());
+    await waitFor(() => expect(result.current?.url).toContain(PIC(2)));
+    await act(async () => {
+      answerPick(
+        new Response(JSON.stringify({ image_id: PIC(1) }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(result.current?.url).toContain(PIC(2));
+  });
+
+  it("moves a new chat's stand-in to the box's new next on a shuffle", async () => {
+    const theme = withPictures([PIC(1), PIC(2)]);
+    const bg = theme.background as NonNullable<Theme["background"]>;
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        asked.push(`${String(input)} ${String(init?.body)}`);
+        const body = String(input).endsWith("/shuffle")
+          ? { image_id: PIC(2) }
+          : { themes: [{ ...theme, background: { ...bg, next: 1 } }] };
+        return new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    setOwnThemes([theme]);
+    setThemePref("mine-a");
+    const { result } = renderHook(() => useChatBackdrop(null));
+    expect(result.current?.url).toContain(PIC(1));
+    act(() => result.current?.shuffle?.());
+    await waitFor(() => expect(result.current?.url).toContain(PIC(2)));
+    expect(asked[0]).toBe(`/api/themes/mine-a/background/shuffle {"showing":"${PIC(1)}"}`);
   });
 
   it("reads the phone's screen in device pixels, portrait", () => {

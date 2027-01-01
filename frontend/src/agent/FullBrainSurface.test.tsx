@@ -82,7 +82,7 @@ function Harness({
   mode = "fullbrain",
   backdrop,
 }: {
-  backdrop?: { url: string; dim: number } | null;
+  backdrop?: { url: string; dim: number; shuffle?: () => void } | null;
   d: FullBrainDeps;
   onOpenNote?: (id: string) => void;
   onOpenEntity?: (id: string) => void;
@@ -164,6 +164,45 @@ describe("FullBrainSurface", () => {
     rerender(<Harness d={d} backdrop={null} />);
     expect(shell).not.toHaveClass("has-bg");
     expect(shell.querySelector(".fb-bgl")).toBeNull();
+  });
+
+  it("gives the chat another picture on a long-press of its bare background", () => {
+    vi.useFakeTimers();
+    try {
+      const shuffle = vi.fn();
+      const d = deps({ listSessions: vi.fn(async () => []) });
+      const { container } = render(
+        <Harness d={d} backdrop={{ url: "/api/images/generated/p1", dim: 70, shuffle }} />,
+      );
+      const shell = container.querySelector(".fb-shell") as HTMLElement;
+      const down = { isPrimary: true, button: 0, clientX: 50, clientY: 50 };
+      // A tap is not a long-press.
+      fireEvent.pointerDown(shell, down);
+      act(() => vi.advanceTimersByTime(200));
+      fireEvent.pointerUp(shell);
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).not.toHaveBeenCalled();
+      // A finger that moves is scrolling.
+      fireEvent.pointerDown(shell, down);
+      fireEvent.pointerMove(shell, { clientX: 50, clientY: 80 });
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).not.toHaveBeenCalled();
+      // A touch scroll cancels the press.
+      fireEvent.pointerDown(shell, down);
+      fireEvent.pointerCancel(shell);
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).not.toHaveBeenCalled();
+      // A press inside a panel is the panel's.
+      fireEvent.pointerDown(shell.querySelector(".panel.left") as HTMLElement, down);
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).not.toHaveBeenCalled();
+      // Held still on the background: a new picture.
+      fireEvent.pointerDown(shell, down);
+      act(() => vi.advanceTimersByTime(600));
+      expect(shuffle).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens the Sessions panel when there is no active session", async () => {

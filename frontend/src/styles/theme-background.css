@@ -195,3 +195,31 @@
   border-radius: 6px;
   border: 1px solid var(--border);
 }
+
+/* The notes list over the theme's picture (DESIGN.md "Chat background"): the same layer and
+   the same frosted glass as a chat's bubbles, on the day cards. A row's own surface goes
+   clear so the card's frost shows, except mid-swipe: the rail mounts under it then, and a
+   clear row would show its buttons through the note. */
+.bg-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+.bg-shell > .stream {
+  position: relative;
+}
+.bg-shell.has-bg .day-card {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
+}
+.bg-shell.has-bg .note-slide {
+  background: transparent;
+}
+.bg-shell.has-bg .note-wrap:has(.note-rail) .note-slide {
+  background: var(--surface);
+}

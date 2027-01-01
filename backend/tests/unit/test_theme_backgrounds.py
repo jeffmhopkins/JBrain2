@@ -168,6 +168,36 @@ async def test_each_conversation_keeps_its_picture_and_new_ones_take_turns(
     assert await store.in_use(CTX) == {_uuid(1), _uuid(2)}  # still in the set
 
 
+async def test_a_long_press_gives_a_chat_another_picture_and_a_new_chat_its_next(
+    store: ThemeStore,
+) -> None:
+    assert await store.shuffle(CTX, "mine-a", "s1") is None  # no such theme
+    await store.put(CTX, "mine-a", _body(dim=40))
+    assert await store.shuffle(CTX, "mine-a", None) is None  # no pictures yet
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(1), _uuid(2), _uuid(3)])
+    worn = await store.pick(CTX, "mine-a", "s1")
+    for _ in range(20):
+        got = await store.shuffle(CTX, "mine-a", "s1")
+        assert got is not None and got != worn
+        assert await store.pick(CTX, "mine-a", "s1") == got  # it keeps the new one
+        worn = got
+    # A chat not saved yet: the set's next moves, so the stand-in is what it will get.
+    themes = await store.themes(CTX)
+    bg = themes[0].background
+    assert bg is not None
+    showing = bg.images[bg.next]
+    got = await store.shuffle(CTX, "mine-a", None)
+    assert got is not None and got != showing
+    assert await store.pick(CTX, "mine-a", "s-new") == got
+    # What the phone shows is never given again either, though the box holds another.
+    held = await store.pick(CTX, "mine-a", "s1")
+    shown = next(i for i in (_uuid(1), _uuid(2), _uuid(3)) if i != held)
+    assert await store.shuffle(CTX, "mine-a", "s1", shown) not in (held, shown)
+    # A set of one has nothing else to give, so it gives that one.
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(9)])
+    assert await store.shuffle(CTX, "mine-a", "s1") == _uuid(9)
+
+
 async def test_changing_a_gone_themes_pictures_says_so(store: ThemeStore) -> None:
     with pytest.raises(NoSuchTheme):
         await store.change_pictures(CTX, "mine-a", lambda old: old)

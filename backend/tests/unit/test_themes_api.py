@@ -210,6 +210,14 @@ def test_a_photo_is_sniffed_fitted_and_removable(client: Box) -> None:
     pick = test_client.post("/api/themes/mine-a/background/pick", json={"session_id": "s1"})
     assert pick.json() == {"image_id": image_id}
     assert test_client.get("/api/themes/backgrounds/picks").json() == {"mine-a/s1": image_id}
+    shuffled = test_client.post("/api/themes/mine-a/background/shuffle", json={"session_id": "s1"})
+    assert shuffled.json() == {"image_id": image_id}  # a set of one has only it
+    assert test_client.post("/api/themes/mine-a/background/shuffle", json={}).json() == {
+        "image_id": image_id
+    }
+    for bad in ({"session_id": "../x"}, {"showing": "../x"}):
+        url = "/api/themes/mine-a/background/shuffle"
+        assert test_client.post(url, json=bad).status_code == 422
     gone = test_client.delete(f"/api/themes/mine-a/background/{image_id}")
     assert gone.status_code == 200 and gone.json()["themes"][0]["background"]["images"] == []
     assert image_id not in rows.rows

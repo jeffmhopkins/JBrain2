@@ -18,6 +18,8 @@
 
 import type { ReactNode } from "react";
 import type { ModelLoad } from "../api/client";
+import type { Backdrop } from "../chatBackdrop";
+import { ChatBackdropLayer, useBackgroundLongPress } from "../components/ChatBackdropLayer";
 import { AgentTranscript, ProposalSheet } from "./FullBrainSurface";
 import type { ReportReadAloud } from "./ReportPlayer";
 import type { FullBrain } from "./useFullBrain";
@@ -55,6 +57,8 @@ export interface NoteConversationProps {
   /** Open the note itself — offered in place of a conversation the box has not opened
    * yet, so that state has something to do rather than only something to read. */
   onOpenThisNote?: (() => void) | undefined;
+  /** The theme's picture behind the note's conversation, as behind every chat. */
+  backdrop?: Backdrop | null | undefined;
 }
 
 /** What there is to say while an unattended pass runs. Deliberately no timer and no
@@ -79,9 +83,12 @@ export function NoteConversation({
   modelLoad,
   onProposalEnacted,
   onOpenThisNote,
+  backdrop,
 }: NoteConversationProps): ReactNode {
+  const bgPress = useBackgroundLongPress(backdrop?.shuffle);
   return (
-    <div className="fb-shell">
+    <div className={`fb-shell${backdrop ? " has-bg" : ""}`} {...bgPress}>
+      {backdrop && <ChatBackdropLayer backdrop={backdrop} />}
       <AgentTranscript
         fb={fb}
         onOpenNote={onOpenNote}

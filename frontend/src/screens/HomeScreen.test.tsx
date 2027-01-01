@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import { closeHomeBackLayer } from "../homeBack";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
+import { setOwnThemes, setThemePref } from "../theme";
+import { BUILTIN_THEMES, type Colors } from "../themeColors";
 import { HomeScreen } from "./HomeScreen";
 
 // useReadAloud reads the read-aloud setting + the box's piper voices from the live client;
@@ -255,6 +257,60 @@ describe("HomeScreen mode scoping", () => {
     expect(
       screen.getByText("Nothing captured yet — write your first entry below."),
     ).toBeInTheDocument();
+  });
+
+  it("Entry's note stream wears the theme's picture, and a long-press shuffles it", async () => {
+    const pic = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+    const asked: string[] = [];
+    vi.spyOn(api, "pickThemePicture").mockImplementation(async (_id, session) => {
+      asked.push(`pick ${session}`);
+      return pic(1);
+    });
+    vi.spyOn(api, "shuffleThemePicture").mockImplementation(async (_id, session) => {
+      asked.push(`shuffle ${session}`);
+      return pic(2);
+    });
+    const theme = {
+      id: "mine-a",
+      name: "Night",
+      colors: { ...(BUILTIN_THEMES[0]?.colors as Colors) },
+      background: { dim: 40, idea: "", count: 2, nightly: false, images: [pic(1), pic(2)] },
+    };
+    // A first pick reads the themes back from the box; it still holds this one.
+    vi.spyOn(api, "getThemes").mockResolvedValue([theme] as never);
+    setOwnThemes([theme]);
+    setThemePref("mine-a");
+    try {
+      setup();
+      fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+      const shell = document.querySelector(".bg-shell") as HTMLElement;
+      expect(shell).toHaveClass("has-bg");
+      await waitFor(() => expect(asked).toEqual(["pick notes-list"]));
+      vi.useFakeTimers();
+      // The empty line is text to select, not the picture.
+      const empty = screen.getByText("Nothing captured yet — write your first entry below.");
+      fireEvent.pointerDown(empty, { clientX: 5, clientY: 5 });
+      act(() => vi.advanceTimersByTime(600));
+      fireEvent.pointerUp(empty);
+      expect(asked).toEqual(["pick notes-list"]);
+      fireEvent.pointerDown(shell.querySelector(".stream") as HTMLElement, {
+        clientX: 5,
+        clientY: 5,
+      });
+      act(() => vi.advanceTimersByTime(600));
+      vi.useRealTimers();
+      expect(asked).toEqual(["pick notes-list", "shuffle notes-list"]);
+      // Kept as the list's own, so it holds the next time Entry opens.
+      await waitFor(() =>
+        expect(JSON.parse(localStorage.getItem("jbrain.theme.picks") ?? "{}")).toMatchObject({
+          "mine-a/notes-list": pic(2),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+      setThemePref("dark");
+      setOwnThemes([]);
+    }
   });
 
   it("Research is the default surface — the live conversation, not the Phase 4 stub", async () => {

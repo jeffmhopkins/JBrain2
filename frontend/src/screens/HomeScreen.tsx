@@ -23,6 +23,7 @@ import { sealedLength, useReadAloud } from "../agent/useReadAloud";
 import { usePlanState } from "../agent/views/registry";
 import type { NoteThreadOut } from "../api/client";
 import { useChatBackdrop } from "../chatBackdrop";
+import { ChatBackdropLayer, useBackgroundLongPress } from "../components/ChatBackdropLayer";
 import { Omnibox } from "../components/Omnibox";
 import { SdrRadiosSheet } from "../components/SdrRadiosSheet";
 import { Stream } from "../components/Stream";
@@ -37,6 +38,9 @@ import type { NotesController, StreamItem } from "../notes/useNotes";
 import { anyHeld, useSdrSession } from "../sdrSession";
 
 const TOAST_MS = 4000;
+// The notes list's picture is kept like a chat's, under a key no chat id can take (they are
+// UUIDs), so it holds still between visits and on every phone.
+const NOTES_BACKDROP = "notes-list";
 // Which page of the chat's panel a long press on each main-row tab opens.
 const LONG_PRESS_TAB: Partial<Record<Mode, ChatPanelTab>> = {
   entry: "artifacts",
@@ -497,8 +501,10 @@ export function HomeScreen({
   const pastChats = usePastChats(fb, conversational);
   const healthStats = useHealthStats(fb, conversational);
   const locationAccess = useLocationAccess(fb, conversational);
-  // The theme's picture behind the open chat, the same one every time this chat opens.
-  const backdrop = useChatBackdrop(conversational ? (fb.active?.id ?? null) : null);
+  // The theme's picture behind the open chat, the same one every time this chat opens. The
+  // notes list wears one of its own, kept under a fixed key the way a chat's is.
+  const backdrop = useChatBackdrop(conversational ? (fb.active?.id ?? null) : NOTES_BACKDROP);
+  const streamPress = useBackgroundLongPress(backdrop?.shuffle);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.
@@ -571,6 +577,9 @@ export function HomeScreen({
               : undefined
           }
           modelLoad={modelLoad}
+          // A note whose thread hasn't opened shows the set's next; a shuffle there would move
+          // the next new chat's picture, not the note's, so it waits for the thread.
+          backdrop={fb.active || !backdrop ? backdrop : { url: backdrop.url, dim: backdrop.dim }}
         />
       ) : conversational ? (
         // The open chat's past-chat search: its approval card sits in the transcript where jerv
@@ -626,41 +635,44 @@ export function HomeScreen({
           </HealthStatsContext.Provider>
         </PastChatsContext.Provider>
       ) : (
-        <Stream
-          items={notes.items}
-          onOpenSearch={onOpenSearch}
-          onOpenNote={(item) =>
-            // The row and its ask chip both LOAD THAT NOTE'S CONVERSATION here, in the
-            // main view — the list is the picker (the owner's ruling, 2026-09-14). An
-            // outbox row that has not synced has no server id and so no conversation to
-            // load; it opens its own screen, which is all there is of it yet.
-            item.id === null ? onOpenNote(item) : openNoteConversation(item.id)
-          }
-          threads={threads}
-          onEdit={(item) => {
-            if (item.id !== null)
-              actions.startEdit({
-                id: item.id,
-                body: item.body,
-                domain: item.domain,
-                createdAt: item.createdAt,
-                attachments: item.attachments,
+        <div className={`bg-shell${backdrop ? " has-bg" : ""}`} {...streamPress}>
+          {backdrop && <ChatBackdropLayer backdrop={backdrop} />}
+          <Stream
+            items={notes.items}
+            onOpenSearch={onOpenSearch}
+            onOpenNote={(item) =>
+              // The row and its ask chip both LOAD THAT NOTE'S CONVERSATION here, in the
+              // main view — the list is the picker (the owner's ruling, 2026-09-14). An
+              // outbox row that has not synced has no server id and so no conversation to
+              // load; it opens its own screen, which is all there is of it yet.
+              item.id === null ? onOpenNote(item) : openNoteConversation(item.id)
+            }
+            threads={threads}
+            onEdit={(item) => {
+              if (item.id !== null)
+                actions.startEdit({
+                  id: item.id,
+                  body: item.body,
+                  domain: item.domain,
+                  createdAt: item.createdAt,
+                  attachments: item.attachments,
+                });
+            }}
+            onDelete={(id) => void actions.remove(id)}
+            onHide={(item) => {
+              const id = item.id;
+              if (id === null) return;
+              void notes.setHidden(id, true);
+              showToast("note hidden", {
+                label: "undo",
+                run: () => {
+                  dismissToast();
+                  void notes.setHidden(id, false);
+                },
               });
-          }}
-          onDelete={(id) => void actions.remove(id)}
-          onHide={(item) => {
-            const id = item.id;
-            if (id === null) return;
-            void notes.setHidden(id, true);
-            showToast("note hidden", {
-              label: "undo",
-              run: () => {
-                dismissToast();
-                void notes.setHidden(id, false);
-              },
-            });
-          }}
-        />
+            }}
+          />
+        </div>
       )}
       <Omnibox
         floating
