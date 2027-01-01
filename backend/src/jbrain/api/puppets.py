@@ -638,18 +638,21 @@ async def generate(
         raise
     llm = cast(LlmRouter, request.app.state.llm_router)
 
+    # The high-def image model when the box can run it (`puppet_picture.OnHd`).
+    painter = puppet_picture.OnHd(render) if render is not None else None
+
     async def run() -> None:
         entered = False
         spec = _model_spec(body.model)
         try:
             if body.painted:
-                assert render is not None  # refused above
+                assert painter is not None  # refused above
                 try:
                     tts = settings.brain_tts_url
                     cutout = puppet_picture.cutout_fetcher(tts) if tts else None
                     if base is not None and arms:
                         rig = await puppet_body.add_arms(
-                            render, llm, base.rig, say=job.say, show=job.show, cutout=cutout
+                            painter, llm, base.rig, say=job.say, show=job.show, cutout=cutout
                         )
                         drawn = replace(
                             base,
@@ -660,7 +663,7 @@ async def generate(
                         )
                     elif waist:
                         drawn = await puppet_body.paint(
-                            render,
+                            painter,
                             llm,
                             body.words,
                             say=job.say,
@@ -671,7 +674,7 @@ async def generate(
                     elif base is not None:
                         a = body.area
                         rig = await puppet_picture.repaint(
-                            render,
+                            painter,
                             llm,
                             base.rig,
                             body.words,
@@ -684,7 +687,7 @@ async def generate(
                         drawn = replace(base, key="painted", rig=rig, locked=False)
                     else:
                         drawn = await puppet_picture.paint(
-                            render,
+                            painter,
                             llm,
                             body.words,
                             say=job.say,

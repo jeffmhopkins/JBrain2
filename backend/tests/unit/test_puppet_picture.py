@@ -1296,3 +1296,35 @@ async def test_a_repainted_puppet_keeps_its_look() -> None:
 def _router_of(text: str = "", **kw: Any) -> Any:
     """The vision fake, typed as the router a function wants."""
     return _Vision(text, **kw)
+
+
+class _Asked:
+    """A renderer that records the model each ask named, and can run only what it lists."""
+
+    def __init__(self, runs: set[str]) -> None:
+        self.runs: set[str] = runs
+        self.models: list[str | None] = []
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        return model if model in self.runs else None
+
+    async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+        self.models.append(kw["model"])
+        return b"g", None, None
+
+    async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        self.models.append(kw["model"])
+        return b"e", None
+
+
+async def test_a_puppet_paints_on_the_high_def_model_and_falls_back_without_it() -> None:
+    hd = _Asked({"flux2-klein-9b", "flux2-klein-9b-edit"})
+    on = pp.OnHd(hd)
+    await on.render_generate(prompt="p", aspect="1:1", resolution="medium")
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium", seed=3)
+    assert hd.models == ["flux2-klein-9b", "flux2-klein-9b-edit"]
+    standard = _Asked(set())
+    off = pp.OnHd(standard)
+    await off.render_generate(prompt="p", aspect="1:1", resolution="medium")
+    await off.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    assert standard.models == [None, None]
