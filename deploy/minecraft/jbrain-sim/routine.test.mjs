@@ -774,6 +774,17 @@ test("no home: its spare hours make a table, then a wooden sword and pickaxe", (
   assert.equal(lost({ oak_planks: 6, stick: 3, wooden_sword: 1 }, { pos: { x: 140.5, y: 64, z: 201.5 } }).verb, "go_to");
   // Both made, and the bed's planks in hand: the wait for tomorrow's look.
   assert.match(lost({ oak_planks: 3, wooden_sword: 1, wooden_pickaxe: 1 }).why, /looks again tomorrow/);
+  // Its table lost: the failed craft forgets it, and it makes another.
+  const sword = lost({ oak_planks: 6, stick: 3, wooden_sword: 1 });
+  r.learn(sword, { status: "failed", why: "wooden_pickaxe needs a crafting table within 4 blocks" }, st);
+  assert.equal(st.bm_table, null);
+  assert.deepEqual(lost({ oak_planks: 6, stick: 3, wooden_sword: 1 }).args, { block: "oak_log", count: 2 });
+  // A refused place: no camp, the old day's path.
+  const st2 = state({ shear_tries: 8, bm_failed: true });
+  assert.match(r.decide(obs({ home: null, inv: { oak_planks: 7 } }), st2).why, /looks again tomorrow/);
+  // Every kind of wood tried: nothing left to make tools from.
+  const st3 = state({ shear_tries: 8, wood_tried: [...r.WOODS] });
+  assert.match(r.decide(obs({ home: null, inv: {} }), st3).why, /looks again tomorrow/);
 });
 
 test("no home after a death: its things picked up by day before a bed is made", () => {

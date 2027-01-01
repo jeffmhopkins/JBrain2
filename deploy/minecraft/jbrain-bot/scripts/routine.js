@@ -932,6 +932,9 @@ export const learn = (s, answer, st) => {
     if (s.verb === "hole_up") st.homeless_holes += 1;
     return;
   }
+  // A table it set down and lost (a creeper, a player): forgotten, so the next try makes
+  // another instead of walking back to craft at nothing until the run stops.
+  if (s.bedmake && s.verb === "craft" && /needs a crafting table/.test(answer.why ?? outcome)) st.bm_table = null;
   if (s.station && s.verb === "place" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
       st.pause = true;
