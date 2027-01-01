@@ -1,0 +1,10 @@
+/* A render's whole prompt on its Box vitals page (screens/vitalsCalls.tsx RenderDetail): the
+   list shows two lines of it, this page all of it, selectable so it can be copied. */
+.vc-prompt {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

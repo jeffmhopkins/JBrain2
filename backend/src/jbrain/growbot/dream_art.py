@@ -26,6 +26,7 @@ from typing import Literal
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.image_gen.comfyui import ImageGenError
 from jbrain.image_gen.render import (
     ImageRenderService,
@@ -241,7 +242,8 @@ class DreamArt:
 
     async def _warm(self, render: ImageRenderService) -> None:
         try:
-            await render.warm(self.model())
+            with model_calls.about(purpose="Warming up for a creature's dream"):
+                await render.warm(self.model())
         except RenderBusyError:
             log.info("growbot.dream_art.warm_busy")
         except NoRoomError as exc:
@@ -293,13 +295,14 @@ class DreamArt:
                         # Our warm is over and something else holds the core now.
                         raise Refused("busy")
                 left = budget - (loop.time() - start)
-                png, _spec, _stats = await render.render_generate(
-                    prompt=prompt,
-                    aspect=aspect,
-                    resolution=resolution,
-                    model=model,
-                    lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
-                )
+                with model_calls.about(purpose="Painting a creature's dream"):
+                    png, _spec, _stats = await render.render_generate(
+                        prompt=prompt,
+                        aspect=aspect,
+                        resolution=resolution,
+                        model=model,
+                        lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
+                    )
         except TimeoutError:
             raise Refused("cold" if cold else "slow") from None
         except RenderBusyError:

@@ -836,6 +836,10 @@ export interface ModelCall {
   via: string;
   /** The first lines of what the turn was asked (up to two), else "". */
   preview: string;
+  /** A render's whole prompt and its size and steps ("1024×1024, 4 steps"); "" for a model
+   *  call, and absent from a server older than renders being listed. */
+  prompt?: string;
+  detail?: string;
   /** The card it is listed on (as on `ModelCallGroup`) and the turn that made it, else "". */
   card: string;
   turn: string;

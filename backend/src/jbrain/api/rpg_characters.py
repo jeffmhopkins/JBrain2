@@ -31,6 +31,7 @@ from fastapi import APIRouter, Form, HTTPException, Path, Request, Response, Upl
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
+from jbrain import model_calls
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
@@ -638,9 +639,12 @@ async def paint_character_portrait(
     character = await _found(request, _owner(owner), number)
     render = _image_render(request)
     prompt = _paint_prompt(character, body.prompt)
-    return await _preview(
-        await _rendered(render.render_generate(prompt=prompt, aspect="square", resolution="tiny"))
-    )
+    with model_calls.about(purpose="Painting a character portrait"):
+        return await _preview(
+            await _rendered(
+                render.render_generate(prompt=prompt, aspect="square", resolution="tiny")
+            )
+        )
 
 
 @router.post("/characters/{number}/portrait/edit")
@@ -669,11 +673,12 @@ async def edit_character_portrait(
         source = await _portrait_bytes(request, character.portrait_key)
     if source is None:
         raise HTTPException(409, "There is no portrait to edit yet: paint or upload one first.")
-    return await _preview(
-        await _rendered(
-            render.render_edit(prompt=prompt.strip(), source_bytes=source, resolution="tiny")
+    with model_calls.about(purpose="Editing a character portrait"):
+        return await _preview(
+            await _rendered(
+                render.render_edit(prompt=prompt.strip(), source_bytes=source, resolution="tiny")
+            )
         )
-    )
 
 
 @router.get("/personas/{name}/portrait")

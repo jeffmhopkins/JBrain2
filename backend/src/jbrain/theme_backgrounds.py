@@ -41,6 +41,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
@@ -473,12 +474,13 @@ class BackgroundPainter:
             n = len(job.made) + job.failed
             prompt = prompt_for(job.idea, n, job.takes[n] if n < len(job.takes) else None)
             try:
-                png, _spec, _stats = await renderer.render_generate(
-                    prompt=prompt,
-                    aspect=ASPECT,
-                    resolution=RESOLUTION,
-                    seed=secrets.randbits(62),
-                )
+                with model_calls.about(purpose="Painting a theme background"):
+                    png, _spec, _stats = await renderer.render_generate(
+                        prompt=prompt,
+                        aspect=ASPECT,
+                        resolution=RESOLUTION,
+                        seed=secrets.randbits(62),
+                    )
                 # Off the event loop: a decode, resize and encode would stall every request.
                 jpeg = await asyncio.to_thread(fit, png, job.size)
                 image_id = await self._store(jpeg, prompt, PROVENANCE_MADE, job.size)

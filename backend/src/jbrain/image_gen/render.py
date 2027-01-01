@@ -44,7 +44,7 @@ from typing import Any, Protocol
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain import box_events
+from jbrain import box_events, model_calls
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.host_metrics import read_memory_gb
 from jbrain.image_gen import catalog, stage, weights
@@ -372,6 +372,19 @@ def _music_spec(
     )
 
 
+# What Box vitals lists a render as (`model_calls.RENDER`), in the owner's words.
+IMAGE_RENDER = "image render"
+IMAGE_EDIT = "image edit"
+IMAGE_WARM_UP = "image model warm-up"
+MUSIC_RENDER = "music render"
+MUSIC_SKETCH = "music sketch"
+
+
+def _music_prompt(prompt: str, lyrics: str) -> str:
+    """A track's prompt as Box vitals shows it: the style, then the words it sings, if any."""
+    return f"{prompt}\n\nLyrics:\n{lyrics}" if lyrics.strip() else prompt
+
+
 def _name(model: ImageModel) -> str:
     return model.label.split(" · ")[0]
 
@@ -626,12 +639,14 @@ class ImageRenderService:
         on_progress: OnProgress | None = None,
         steps: int | None = None,
         lock_wait_s: float | None = None,
+        work: str = IMAGE_RENDER,
     ) -> tuple[bytes, GenSpec, RenderStats]:
         """The render without the store: the debug probe measures through this, so what it
         measures is exactly what the owner's renders do. `model` is a generate catalog id;
         blank is the standard 4B. `steps` overrides the catalog's (a warm-up's single step);
         `lock_wait_s` bounds the wait for another render's lock (RenderBusyError past it, at
-        once for 0), for a caller that would rather answer "not now" than queue."""
+        once for 0), for a caller that would rather answer "not now" than queue. `work` is what
+        Box vitals lists it as."""
         entry = await self.image_model("generate", model)
         width, height = self._resolve_dims(aspect, resolution)
         if steps is not None and not 1 <= steps <= entry.steps:
@@ -645,7 +660,9 @@ class ImageRenderService:
             model=entry.id,
         )
         detail = f"{width}×{height}, {spec.steps} steps"
-        async with self._budgeted(entry, detail, lock_wait_s=lock_wait_s) as stats:
+        async with self._budgeted(
+            entry, detail, prompt=prompt, work=work, lock_wait_s=lock_wait_s
+        ) as stats:
             png = await self._imagegen.generate(spec, on_progress)
         return png, spec, stats
 
@@ -673,7 +690,9 @@ class ImageRenderService:
             model=entry.id,
             megapixels=_megapixels(resolution),
         )
-        async with self._budgeted(entry, f"edit · {spec.steps} steps"):
+        async with self._budgeted(
+            entry, f"edit · {spec.steps} steps", prompt=prompt, work=IMAGE_EDIT
+        ):
             png = await self._imagegen.edit(
                 spec, source_bytes, on_progress, extra_sources=list(extra_sources)
             )
@@ -754,7 +773,13 @@ class ImageRenderService:
         spec = dataclasses.replace(spec, steps=entry.steps)
         detail = f"{spec.duration_s:g} s at {spec.bpm} BPM, {spec.steps} steps"
         extra = length_gb(entry, spec.duration_s)
-        async with self._budgeted(entry, detail, extra_gb=extra) as stats:
+        async with self._budgeted(
+            entry,
+            detail,
+            prompt=_music_prompt(spec.prompt, spec.lyrics),
+            work=MUSIC_RENDER,
+            extra_gb=extra,
+        ) as stats:
             audio = await self._imagegen.generate_music(spec, on_progress)
         return audio, spec, stats
 
@@ -773,6 +798,7 @@ class ImageRenderService:
         allow_probe_only: bool = False,
         plan_only: bool = False,
         on_progress: OnProgress | None = None,
+        work: str = MUSIC_RENDER,
     ) -> tuple[GufoMusicResult, GufoMusicSpec, RenderStats]:
         """One YuE2 song within the co-load budget, without the store. YuE2 takes no tempo,
         key or language: tempo and key ride in the prompt as words, as Gufo's own example
@@ -821,7 +847,13 @@ class ImageRenderService:
         )
         longest = duration_s if duration_s is not None else YUE2_MAX_S
         detail = f"up to {longest:g} s, {spec.steps} steps"
-        async with self._budgeted(entry, detail, extra_gb=length_gb(entry, longest)) as stats:
+        async with self._budgeted(
+            entry,
+            detail,
+            prompt=_music_prompt(spec.prompt, spec.lyrics),
+            work=work,
+            extra_gb=length_gb(entry, longest),
+        ) as stats:
             result = await self._gufo_music.generate(spec, on_progress)
         return result, spec, stats
 
@@ -1148,12 +1180,14 @@ class ImageRenderService:
         model: ImageModel,
         detail: str,
         *,
+        prompt: str,
+        work: str,
         extra_gb: float = 0.0,
         lock_wait_s: float | None = None,
     ) -> AsyncIterator[RenderStats]:
         """Admit one render against free memory, watch it, and schedule the unload after.
         `extra_gb` is what this render needs beyond the model's own `coload_gb`: a track's
-        length cost (`length_gb`)."""
+        length cost (`length_gb`). `prompt` and `work` are what Box vitals lists it with."""
         async with self._locked(lock_wait_s, model):
             self._cancel_idle()
             released = False
@@ -1192,7 +1226,20 @@ class ImageRenderService:
                 self._gufo_music.arm()
             self._rendering = model
             try:
-                async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
+                async with (
+                    box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail),
+                    model_calls.track(
+                        model_calls.RENDER,
+                        work,
+                        model=model.id,
+                        kind=work,
+                        activity=model_calls.MUSIC
+                        if work in (MUSIC_RENDER, MUSIC_SKETCH)
+                        else model_calls.IMAGES,
+                        prompt=prompt,
+                        detail=detail,
+                    ),
+                ):
                     yield stats
                 succeeded = True
                 # The render alone, before the settle's frees and cache drops: what a track's
@@ -1268,6 +1315,7 @@ class ImageRenderService:
             model=model,
             steps=1,
             lock_wait_s=0,
+            work=IMAGE_WARM_UP,
         )
         return True
 

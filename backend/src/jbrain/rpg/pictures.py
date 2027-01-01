@@ -37,6 +37,7 @@ from typing import Any, Final, cast
 import structlog
 from PIL import Image
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import (
@@ -444,21 +445,23 @@ class ScenePainter:
             # words is worth its time where the box has it (owner, 2026-12-15).
             # Switched off counts as absent, so the fallback below isn't the same render twice.
             hd = render.resolved("generate", GEN_HD_MODEL) == GEN_HD_MODEL
-            try:
-                png, _spec, _stats = await render.render_generate(
-                    prompt=row.prompt,
-                    aspect=ASPECT,
-                    resolution=RESOLUTION,
-                    model=GEN_HD_MODEL if hd else None,
-                )
-            except NoRoomError:
-                if not hd:
-                    raise
-                # The 9B wants room the warm language model may hold; the 4B fits beside it.
-                # Blank, so a removed or switched-off 4B refuses plainly rather than as missing.
-                png, _spec, _stats = await render.render_generate(
-                    prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION
-                )
+            with model_calls.about(purpose="Painting a campaign's art pack"):
+                try:
+                    png, _spec, _stats = await render.render_generate(
+                        prompt=row.prompt,
+                        aspect=ASPECT,
+                        resolution=RESOLUTION,
+                        model=GEN_HD_MODEL if hd else None,
+                    )
+                except NoRoomError:
+                    if not hd:
+                        raise
+                    # The 9B wants room the warm language model may hold; the 4B fits beside
+                    # it. Blank, so a removed or switched-off 4B refuses plainly rather than as
+                    # missing.
+                    png, _spec, _stats = await render.render_generate(
+                        prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION
+                    )
             key = await art.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
             raise
@@ -755,7 +758,8 @@ class ScenePainter:
             render = self._render()
             if render is None:
                 raise PicturesUnavailableError("Image generation is not set up on this box.")
-            png, fell_back = await self._paint(render, game, prompt, plain, refs)
+            with model_calls.about(purpose="Painting a campaign picture"):
+                png, fell_back = await self._paint(render, game, prompt, plain, refs)
             painted = plain if fell_back else None
             key = await self._blobs.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
