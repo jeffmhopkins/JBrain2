@@ -1018,6 +1018,25 @@ test("its head under water, it swims up whatever it's doing", () => {
   for (const y of [65, 66]) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
 });
 
+test("sunk in powder snow, it digs itself out, head first, and pushes up", () => {
+  const bot = spawn();
+  protectNone();
+  loops(1);
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, "minecraft:powder_snow");
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:powder_snow");
+  const ups = bot.impulses.length;
+  loops(1);
+  assert.deepEqual(bot.breaking.at(-1), { x: 0, y: 65, z: 0 });
+  assert.ok(bot.impulses.length > ups);
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, undefined);
+  loops(1);
+  assert.deepEqual(bot.breaking.at(-1), { x: 0, y: 64, z: 0 });
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, undefined);
+  const dug = bot.breaking.length;
+  loops(2);
+  assert.equal(bot.breaking.length, dug);
+});
+
 test("a new world's spawn at the build limit: spawned and respawned on the ground under it", () => {
   const was = world.getDefaultSpawnLocation;
   world.getDefaultSpawnLocation = () => ({ x: 0, y: 320, z: 0 });
