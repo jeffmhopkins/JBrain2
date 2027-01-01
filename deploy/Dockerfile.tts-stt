@@ -277,11 +277,12 @@ for name, sha in want.items():
     for attempt in range(4):
         try:
             print(f"[aligner] fetching {name} (attempt {attempt + 1})", flush=True)
-            urllib.request.urlretrieve(url, dest)
             digest = hashlib.sha256()
-            with dest.open("rb") as f:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
+            # A stalled read times out into a retry rather than hanging the build.
+            with urllib.request.urlopen(url, timeout=120) as r, dest.open("wb") as f:
+                for chunk in iter(lambda: r.read(1 << 20), b""):
                     digest.update(chunk)
+                    f.write(chunk)
             if digest.hexdigest() != sha:
                 raise ValueError(f"{name} does not match its pinned SHA-256")
             break

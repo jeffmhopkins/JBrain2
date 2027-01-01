@@ -133,8 +133,8 @@ One always-on container serving the box's **speech I/O**:
   (`?text=`) and answers `{"cues": [{start, end, value}, …]}`, each value a mouth shape A-H or X
   (rest), for a talking puppet (`docs/plans/PUPPETS_PLAN.md`). A line with words is timed by the
   **speech-sound aligner** (`sadda-speech/wav2vec2-espeak-ctc`, Apache-2.0): espeak-ng's
-  phonemes of the words are placed in the audio at 20 ms, about five times faster than real
-  time on four cores. It is baked at `/opt/aligner`, upcast from the pinned fp16 to fp32 (about
+  phonemes of the words are placed in the audio at 20 ms, about three times faster than real
+  time on two threads (a line over 30 s goes to Rhubarb). It is baked at `/opt/aligner`, upcast from the pinned fp16 to fp32 (about
   1.3 GB), loaded on first use and let go after five idle minutes; `/tts/health` reports
   `aligner_available`. Otherwise **Rhubarb Lip Sync** (MIT, v1.14) reads the line: about 0.6 s
   of CPU per second of speech, one clip at a time on two threads, the binary and its `res`

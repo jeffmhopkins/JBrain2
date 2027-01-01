@@ -18,6 +18,7 @@ import subprocess
 import sys
 import types
 import wave
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -1743,10 +1744,11 @@ class _AlignerOrt(_FakeOrt):
 @pytest.fixture
 def aligner_server(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> types.ModuleType:
+) -> Iterator[types.ModuleType]:
     adir = tmp_path / "aligner"
     adir.mkdir()
     (adir / server.ALIGNER_MODEL).write_bytes(b"onnx")
+    (adir / (server.ALIGNER_MODEL + ".data")).write_bytes(b"weights")
     (adir / server.ALIGNER_VOCAB).write_text(json.dumps({"<pad>": 0, "h": 1, "ɛ": 2, "l": 3}))
     monkeypatch.setattr(server, "ALIGNER_DIR", adir)
     monkeypatch.setitem(sys.modules, "onnxruntime", _AlignerOrt())
@@ -1810,9 +1812,22 @@ def test_a_line_the_aligner_cannot_place_goes_to_rhubarb(
 def test_a_line_longer_than_the_aligner_reads_goes_to_rhubarb(
     aligner_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(aligner_server, "TAG_MAX_S", 1)
-    assert aligner_server._aligned_cues(_pcm_wav([0] * 16000), "Hello") is None
+    monkeypatch.setattr(aligner_server, "ALIGNER_MAX_S", 1)
+    assert aligner_server._aligned_cues(_pcm_wav([0] * 16001), "Hello") is None
     assert aligner_server._aligned_cues(_pcm_wav([0] * 15000), "Hello")
+
+
+def test_an_aligner_that_failed_to_load_reports_itself_off(
+    aligner_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(_AlignerOrt):
+        @staticmethod
+        def InferenceSession(path: str, opts: object, providers: list[str]) -> object:  # noqa: N802
+            raise RuntimeError("out of memory")
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", Broken())
+    assert aligner_server._aligned_cues(_pcm_wav([0] * 8000), "Hello") is None
+    assert aligner_server.tts_health()["aligner_available"] is False
 
 
 def test_dockerfile_bakes_the_pinned_aligner_upcast() -> None:

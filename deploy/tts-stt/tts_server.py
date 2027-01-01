@@ -1691,12 +1691,16 @@ ALIGNER_BLANK = 0
 # beside Kokoro's sessions for good. A video's narration reads its lines back to back.
 ALIGNER_IDLE_S = 300
 ALIGNER_LOCK_WAIT_S = 10
+# It reads about three times faster than real time on its two threads, so a line over this
+# goes to Rhubarb: the read, a cold load and the wait all stay well inside the client's 120 s.
+ALIGNER_MAX_S = 30
 ALIGNER_ESPEAK_TIMEOUT_S = 10
 # The model marks a phone where it is surest, about its middle: vowels came out 10 ms before
 # their loudness peak where Rhubarb's open shapes start 40 ms before. Each phone starts this
 # much earlier, which scored best on "The Keeper's Light" of 0-60 ms.
 ALIGNER_LEAD_S = 0.03
-# A gap this long after a phone is a pause: the phone holds ALIGNER_HOLD_S and the mouth rests.
+# A phone whose next one starts this long after it sits before a pause: it holds ALIGNER_HOLD_S
+# and the mouth rests until the next.
 ALIGNER_REST_S = 0.3
 ALIGNER_HOLD_S = 0.2
 # What each espeak phone shows, as Rhubarb's shapes. The painted "ee" barely differs from rest
@@ -1707,7 +1711,7 @@ ALIGNER_SHAPES = {
     **dict.fromkeys(("f", "v"), "G"),
     **dict.fromkeys(("l", "ɫ", "əl"), "H"),
     **dict.fromkeys(("w", "u", "uː", "ʊ", "ʊɹ", "ju"), "F"),
-    **dict.fromkeys(("oʊ", "o", "oː", "ɔ", "ɔː", "ɔːɹ", "ɚ", "ɜː", "ɝ", "ɔɪ", "oːɹ"), "E"),
+    **dict.fromkeys(("oʊ", "o", "oː", "ɔ", "ɔː", "ɔːɹ", "ɚ", "ɜː", "ɔɪ", "oːɹ"), "E"),
     **dict.fromkeys(("ɑ", "ɑː", "ɑːɹ", "a", "aɪ", "aʊ", "aɪɚ", "aɪə"), "D"),
     **dict.fromkeys(("ɛ", "e", "eɪ", "æ", "ʌ", "ə", "ɐ", "ɛɹ", "i", "ɪ", "ɪɹ", "iə"), "C"),
     **dict.fromkeys(("iː", "j"), "B"),
@@ -1721,7 +1725,9 @@ _aligner_used = [0.0]
 
 
 def aligner_available() -> bool:
-    return (ALIGNER_DIR / ALIGNER_MODEL).is_file() and (ALIGNER_DIR / ALIGNER_VOCAB).is_file()
+    """Baked, and not failed to load (a failure holds until the service restarts)."""
+    files = (ALIGNER_MODEL, ALIGNER_MODEL + ".data", ALIGNER_VOCAB)
+    return _aligner_holder != [None] and all((ALIGNER_DIR / f).is_file() for f in files)
 
 
 def _load_aligner() -> Any:
@@ -1880,8 +1886,7 @@ def _aligned_cues(wav: bytes, text: str) -> list[dict[str, Any]] | None:
     if not text.strip() or not aligner_available():
         return None
     samples = _wav_samples(wav)
-    # _wav_samples stops at TAG_MAX_S, and a line cut short would squeeze its words in.
-    if not samples or len(samples) >= TAG_MAX_S * CED_RATE:
+    if not samples or len(samples) > ALIGNER_MAX_S * CED_RATE:
         return None
     duration = len(samples) / CED_RATE
     if not _aligner_lock.acquire(timeout=ALIGNER_LOCK_WAIT_S):
@@ -2608,7 +2613,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _mouth(self) -> None:
         """A narration line's mouth cues: the WAV as the body, its words as `?text=`.
-        `{"cues": [...]}`; 503 when Rhubarb is not baked, 422 when it could not read the clip."""
+        `{"cues": [...]}`; 503 when neither the aligner nor Rhubarb is baked, 422 when no read
+        worked."""
         try:
             n = int(self.headers.get("Content-Length", 0))
         except ValueError:

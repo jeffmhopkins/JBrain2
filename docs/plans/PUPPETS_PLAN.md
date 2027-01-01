@@ -86,8 +86,8 @@ next phone's. An h takes its vowel's shape, a short i shows eh (the painted ee b
 from rest), and a gap over 0.3 s holds the phone 0.2 s and then rests. The same silence,
 size and closure passes then run as on a Rhubarb read. On "The Keeper's Light" it was as
 loudness-true as the Rhubarb read (vowels within 10 ms of their peaks), and the syllable
-pairs sharing one mouth fell from 23 to 18. It reads about five times faster than real time
-on four cores. The model is published in fp16, and the image upcasts it to fp32 (about
+pairs sharing one mouth fell from 23 to 18. It reads about three times faster than real time
+on its two threads, so a line over 30 s goes to Rhubarb. The model is published in fp16, and the image upcasts it to fp32 (about
 1.3 GB), which ran five times faster on CPU with identical alignments. It is loaded on the
 first line and let go after five idle minutes. A line without words, one the aligner cannot
 place, or a box without the model goes to Rhubarb as before.
