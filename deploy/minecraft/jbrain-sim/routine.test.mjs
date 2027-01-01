@@ -668,6 +668,9 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   roam = r.decide(lost({ shears: 1 }), st);
   assert.deepEqual(roam.args, { x: 101.5, z: 201.5 + r.SHEEP_ROAM });
+  // The next two legs longer: a spiral out.
+  const more = { ...st, shear_wait: true };
+  assert.deepEqual(r.decide(lost({ shears: 1 }), more).args, { x: 101.5 - 2 * r.SHEEP_ROAM, z: 201.5 });
   r.learn(s, { status: "failed", why: "no sheep the bot may shear within 16 blocks" }, st);
   // Shorn sheep in sight: a minute's wait for wool to grow back, then the next try.
   const sheep = { mobs: [{ type: "sheep", d: 3, hostile: false }] };

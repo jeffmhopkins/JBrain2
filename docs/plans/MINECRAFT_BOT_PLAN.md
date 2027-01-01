@@ -1319,6 +1319,9 @@ sleep in a bed at all.
     2 wool, and spent its other six tries on chases that ran out of time, then stopped.
     Left standing idle, zombies killed it that night. A try that gets wool no longer counts
     against the eight, and a kill gets 60 s, not the shear's 30.
+  - Thirty-first trial: no sheep were left near its old home, and its look for them walked
+    the same 32-block square round and round. Each leg of the look is now longer by 32
+    every other leg, a spiral out.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
