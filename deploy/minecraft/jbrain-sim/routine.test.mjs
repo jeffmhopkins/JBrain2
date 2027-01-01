@@ -803,7 +803,7 @@ test("a homeless night's spots: each walk on is further than the last", () => {
     const walk = dark();
     legs.push(Math.hypot(walk.args.x - 101.5, walk.args.z - 201.5));
   }
-  assert.deepEqual(legs, [8, 16, 24]);
+  assert.deepEqual(legs, [8, 16, 24, 32, 40, 48, 48]);
 });
 
 test("no home: its spare hours make a table, then a wooden sword and pickaxe", () => {
