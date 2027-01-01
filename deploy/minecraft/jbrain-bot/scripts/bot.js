@@ -2474,6 +2474,33 @@ const loadRoutine = () => {
 
 /** Its head under water, whatever it's doing: a jump, the game's only swim up, each loop.
  * Trial 37 (2027-01-01, a new world) drowned twice at one lake, a walk ending in it. */
+/** Sunk in powder snow: dug out of it, head first, and pushed up. Trial 48 (2027-01-01,
+ * a new world's snowy slopes) walked into it twice and froze to death both times; the
+ * pathfinder walks over it as ground. */
+const thaw = (b) => {
+  if (task && (task.kind === "strip_mine" || task.kind === "mine_to")) return;
+  const p = b.location;
+  const spots = [Math.floor(p.y + 1.6), Math.floor(p.y + 0.01)].map((y) => ({ x: Math.floor(p.x), y, z: Math.floor(p.z) }));
+  let snow;
+  try {
+    snow = spots.find((l) => /powder_snow$/.test(b.dimension.getBlock(l)?.typeId ?? ""));
+  } catch {
+    return;
+  }
+  if (!snow) return;
+  try {
+    b.applyImpulse({ x: 0, y: R.SWIM_LIFT, z: 0 });
+  } catch {
+    b.jump();
+  }
+  const key = `${snow.x},${snow.y},${snow.z}`;
+  if (thawing && thawing.key === key && system.currentTick - thawing.at < R.BREAK_MAX_TICKS) return;
+  thawing = { key, at: system.currentTick };
+  b.lookAtBlock?.(snow);
+  b.breakBlock(snow);
+};
+let thawing;
+
 const surface = (b) => {
   const p = b.location;
   let block;
@@ -2551,6 +2578,7 @@ const loop = () => {
     scanStep(b);
     reflexes(b, tick);
     surface(b);
+    thaw(b);
     if (task) {
       const out = task.step(b, tick);
       if (out) {

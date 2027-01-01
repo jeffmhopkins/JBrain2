@@ -1397,6 +1397,10 @@ sleep in a bed at all.
   - Trial 46 (slot4, seed 1892221077) had all four hole spots refused in a wood on its
     first night (leaves over, a cave, water), and the run stopped. It now tries
     `HOLE_SPOTS` 8, turning all four ways, each spot up to 48 blocks on.
+  - Trial 47 was cut off by an update. Trial 48 (slot4, seed 1808672988), on snowy slopes,
+    walked into powder snow twice and froze to death both times. The pathfinder walks
+    over it as ground. Sunk in it (feet or head), the bot now digs it out, head first,
+    and pushes up, except in a mine.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
