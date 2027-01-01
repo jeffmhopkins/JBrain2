@@ -67,6 +67,8 @@ export const LOOP_TICKS = 5;
 // A walk ends as arrived within this many blocks; a hop is stuck when it gained less
 // than STUCK_MOVE over STUCK_TICKS.
 export const ARRIVE_BLOCKS = 2;
+// How far under a go_to's height the ground may slope away and the walk end there instead.
+export const SLOPE_DROP = 3;
 export const STUCK_TICKS = 100;
 export const STUCK_MOVE = 0.5;
 // B0 saw navigateToLocation arrive for every target 10 to 20 blocks away and refuse
