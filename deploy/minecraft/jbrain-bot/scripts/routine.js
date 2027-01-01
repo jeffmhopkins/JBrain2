@@ -1050,8 +1050,9 @@ export const learn = (s, answer, st) => {
     if (s.cover) st.cover_tried = [...(st.cover_tried ?? []), s.cover];
     return;
   }
-  // Dirt in the pack: the hole can be covered, and the spot is tried again.
-  if (s.cover) {
+  // Dirt in the pack: the hole can be covered, at the next spot on from where the
+  // collect left it.
+  if (s.cover && status === "done") {
     st.cover_need = false;
     st.cover_tried = [];
     return;
