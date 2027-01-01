@@ -171,6 +171,12 @@ export const freshState = () => ({
   shear_wait: false,
   shear_from: null,
   shear_roams: 0,
+  // A homeless bot's own furnace and table, once set down ([x, y, z]); whether
+  // setting a station down for it failed this run; whether tonight's hole failed.
+  bm_furnace: null,
+  bm_table: null,
+  bm_failed: false,
+  homeless_hole_tried: false,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -545,9 +551,16 @@ export const bedMakeStep = (obs, st) => {
       const look = WOODS.find((w) => !st.wood_tried.includes(w));
       return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
     }
-    const table = obs.blocks?.crafting_table;
-    if (!table) return null;
-    return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
+    const table = obs.blocks?.crafting_table ?? st.bm_table;
+    if (table) return toBlock(table, pos, tag) ?? step("craft", { item: "bed", count: 1 }, tag);
+    // No table near (a blast took the home's): one made and set down, once a run.
+    if (st.bm_failed) return null;
+    if (inv.crafting_table) return step("place", { block: "crafting_table", at: "ahead" }, { ...tag, station: true });
+    if (planks >= 7) return step("craft", { item: "crafting_table", count: 1 }, tag);
+    const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+    if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+    const look = WOODS.find((w) => !st.wood_tried.includes(w));
+    return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : null;
   }
   if (inv.shears) {
     if (st.shear_tries >= SHEAR_TRIES) return null;
@@ -570,14 +583,49 @@ export const bedMakeStep = (obs, st) => {
     return step("shear", {}, tag);
   }
   if ((inv.iron_ingot ?? 0) >= 2) return step("craft", { item: "shears", count: 1 }, tag);
-  return null;
+  return ironStep(obs, st, tag);
 };
+
+/** The shears' two ingots from raw iron, with no home: a table and a furnace of its own
+ * set down where it stands, planks for fuel. Trial 29 (2027-01-01) found its home blown
+ * away, with 3 raw iron and 360 cobblestone in the pack, and stopped for want of a bed. */
+const ironStep = (obs, st, tag) => {
+  const inv = obs.inv ?? {};
+  const pos = obs.pos ?? {};
+  const ingots = inv.iron_ingot ?? 0;
+  if ((inv.raw_iron ?? 0) + ingots < 2 || st.bm_failed) return null;
+  const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
+  const wood = (want) => {
+    if (planks >= want) return null;
+    const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
+    if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+    const look = WOODS.find((w) => !st.wood_tried.includes(w));
+    return look ? step("collect", { block: `${look}_log`, count: 2 }, { ...tag, wood: true }) : undefined;
+  };
+  if (!st.bm_furnace) {
+    const station = { ...tag, station: true };
+    if (inv.furnace) return step("place", { block: "furnace", at: "ahead" }, station);
+    if (cobbleOf(inv) < FURNACE_COBBLE) return null;
+    const table = obs.blocks?.crafting_table ?? st.bm_table;
+    if (table) return toBlock(table, pos, tag) ?? step("craft", { item: "furnace", count: 1 }, tag);
+    if (inv.crafting_table) return step("place", { block: "crafting_table", at: "ahead" }, station);
+    const more = wood(4);
+    if (more !== null) return more ?? null;
+    return step("craft", { item: "crafting_table", count: 1 }, tag);
+  }
+  // Planks burn a smelt and a half each: two cover the two ingots.
+  const fuel = wood(2);
+  if (fuel !== null) return fuel ?? null;
+  return toBlock(st.bm_furnace, pos, tag) ?? step("smelt", { item: "raw_iron", count: 2 - ingots }, tag);
+};
+
+const isHomeBedId = (id) => /(^|_)bed$/.test(id) && id !== "straw_bed";
 
 /** No home: with a bed in the pack, to the open ground the pack found (homeSpot) and the
  * bed put down there; else a stop. */
 const settleStep = (obs, st) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
-  const bed = Object.keys(obs.inv ?? {}).find((id) => /(^|_)bed$/.test(id) && id !== "straw_bed");
+  const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
     const make = bedMakeStep(obs, st);
     if (make) return make;
@@ -614,6 +662,11 @@ export const decide = (obs, st, windingDown = false) => {
     // bed, and the wool it had shorn lay where it fell while the run stopped for want of it.
     if (st.recover && !windingDown && phase(int(obs.time?.tick ?? 0) || 0) === "day") return step("recover");
     st.recover = false;
+    // No bed to put down, at night: dug in till sunup, not out making one in the dark.
+    const night = phase(int(obs.time?.tick ?? 0) || 0);
+    if (night === "day") st.homeless_hole_tried = false;
+    const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
+    if (night === "night" && !hasBed && !windingDown && !st.homeless_hole_tried) return step("hole_up", {}, { homeless: true });
     return settleStep(obs, st);
   }
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
@@ -818,6 +871,18 @@ export const learn = (s, answer, st) => {
   }
   if (s.upgrade && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
+    return;
+  }
+  if (s.homeless && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) st.homeless_hole_tried = true;
+  if (s.station && s.verb === "place" && !outcome.startsWith("interrupted:")) {
+    if (outcome.startsWith("busy with")) {
+      st.pause = true;
+      return;
+    }
+    const at = answer.at;
+    if (status !== "done") st.bm_failed = true;
+    else if (at && Number.isFinite(at.x)) st[s.args.block === "furnace" ? "bm_furnace" : "bm_table"] = [at.x, at.y, at.z];
+    if (status === "done") st.fails = 0;
     return;
   }
   if (s.bedmake && s.verb === "shear" && !outcome.startsWith("interrupted:")) {

@@ -676,13 +676,66 @@ test("no home and no bed: shears from iron, wool shorn, planks, then a bed at a 
   assert.deepEqual([s.verb, s.args, s.wood], ["collect", { block: "oak_log", count: 2 }, true]);
   r.learn(s, { status: "failed", why: "no oak_log in reach" }, st);
   assert.equal(r.decide(lost({ white_wool: 3 }), st).args.block, "spruce_log");
-  assert.match(r.decide(lost({ white_wool: 3, oak_planks: 4 }), st).why, /give it a bed/);
+  // No table near: more planks, one made, and set down.
+  assert.deepEqual(r.decide(lost({ white_wool: 3, oak_planks: 4 }), st).args.block, "spruce_log");
+  assert.deepEqual(r.decide(lost({ white_wool: 3, oak_planks: 7 }), st).args, { item: "crafting_table", count: 1 });
+  const put = r.decide(lost({ white_wool: 3, oak_planks: 3, crafting_table: 1 }), st);
+  assert.deepEqual([put.verb, put.args, put.station], ["place", { block: "crafting_table", at: "ahead" }, true]);
+  const placed = state();
+  r.learn(put, { status: "done", at: { x: 102, y: 64, z: 201 } }, placed);
+  assert.deepEqual(r.decide(lost({ white_wool: 3, oak_planks: 3 }), placed).args, { item: "bed", count: 1 });
+  const refused = state();
+  r.learn(put, { status: "failed", why: "nothing solid under that spot" }, refused);
+  assert.match(r.decide(lost({ white_wool: 3, oak_planks: 3, crafting_table: 1 }), refused).why, /give it a bed/);
   const table = { blocks: { crafting_table: [110, 64, 200] } };
   s = r.decide(lost({ white_wool: 3, oak_planks: 4 }, table), st);
   assert.deepEqual([s.verb, s.args], ["go_to", { x: 110.5, y: 64, z: 200.5 }]);
   s = r.decide(lost({ white_wool: 3, oak_planks: 4 }, { ...table, pos: { x: 109.5, y: 64, z: 200.5 } }), st);
   assert.deepEqual([s.verb, s.args], ["craft", { item: "bed", count: 1 }]);
   assert.match(r.decide(lost({}), st).why, /give it a bed/);
+});
+
+test("no home, no bed, raw iron: a table and furnace of its own, planks for fuel, ingots for shears", () => {
+  const st = state();
+  const lost = (inv, kw = {}) => obs({ home: null, inv, ...kw });
+  const base = { raw_iron: 3, cobblestone: 360 };
+  let s = r.decide(lost(base), st);
+  assert.deepEqual([s.verb, s.args, s.bedmake], ["collect", { block: "oak_log", count: 2 }, true]);
+  assert.deepEqual(r.decide(lost({ ...base, birch_log: 2 }), st).args, { item: "birch_planks", count: 4 });
+  assert.deepEqual(r.decide(lost({ ...base, birch_planks: 4 }), st).args, { item: "crafting_table", count: 1 });
+  s = r.decide(lost({ ...base, crafting_table: 1 }), st);
+  assert.deepEqual([s.verb, s.args, s.station], ["place", { block: "crafting_table", at: "ahead" }, true]);
+  r.learn(s, { status: "done", at: { x: 102, y: 64, z: 201 } }, st);
+  assert.deepEqual(r.decide(lost(base), st).args, { item: "furnace", count: 1 });
+  s = r.decide(lost({ ...base, furnace: 1 }), st);
+  assert.deepEqual([s.verb, s.args], ["place", { block: "furnace", at: "ahead" }]);
+  r.learn(s, { status: "done", at: { x: 100, y: 64, z: 202 } }, st);
+  assert.deepEqual(st.bm_furnace, [100, 64, 202]);
+  // Fuel: two planks, from a log or a tree.
+  assert.deepEqual(r.decide(lost({ ...base, oak_log: 1 }), st).args, { item: "oak_planks", count: 4 });
+  assert.deepEqual(r.decide(lost({ ...base, oak_planks: 2 }), st).args, { item: "raw_iron", count: 2 });
+  assert.deepEqual(r.decide(lost({ raw_iron: 1, iron_ingot: 1, oak_planks: 2 }), st).args, { item: "raw_iron", count: 1 });
+  assert.deepEqual(r.decide(lost({ iron_ingot: 2 }), st).args, { item: "shears", count: 1 });
+  // Far from its furnace: walked back to it first.
+  s = r.decide(lost({ ...base, oak_planks: 2 }, { pos: { x: 130.5, y: 64, z: 202.5 } }), st);
+  assert.deepEqual([s.verb, s.args], ["go_to", { x: 100.5, y: 64, z: 202.5 }]);
+  // Too little iron, or cobblestone for a furnace: the stop as before.
+  assert.match(r.decide(lost({ raw_iron: 1 }), state()).why, /give it a bed/);
+  assert.match(r.decide(lost({ raw_iron: 2, cobblestone: 7 }), state()).why, /give it a bed/);
+});
+
+test("no home and no bed at night: dug in till sunup, once a night", () => {
+  const st = state();
+  const dark = obs({ home: null, inv: { raw_iron: 3 }, time: NIGHT });
+  const s = r.decide(dark, st);
+  assert.deepEqual([s.verb, s.homeless], ["hole_up", true]);
+  r.learn(s, { status: "failed", why: "no room to dig a hole here" }, st);
+  assert.notEqual(r.decide(dark, st).verb, "hole_up");
+  // A bed in the pack: put down at once, night or not.
+  assert.equal(r.decide(obs({ home: null, inv: { red_bed: 1 }, time: NIGHT }), state()).verb === "hole_up", false);
+  // The next day clears it.
+  r.decide(obs({ home: null, inv: {} }), st);
+  assert.equal(r.decide(dark, st).verb, "hole_up");
 });
 
 test("no home after a death: its things picked up by day before a bed is made", () => {
@@ -692,6 +745,6 @@ test("no home after a death: its things picked up by day before a bed is made", 
   assert.match(r.decide(obs({ home: null, inv: {} }), st).why, /give it a bed/);
   // By night, not out to where it died.
   const night = state({ recover: true });
-  assert.match(r.decide(obs({ home: null, inv: {}, time: NIGHT }), night).why, /give it a bed/);
+  assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT }), night).verb, "hole_up");
   assert.equal(night.recover, false);
 });

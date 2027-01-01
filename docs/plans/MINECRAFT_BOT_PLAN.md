@@ -1305,6 +1305,13 @@ sleep in a bed at all.
     stack first, to make room for anything worth more. The chest always keeps 128
     cobblestone for walls, furnaces and pickaxes. It answers with what it threw away
     (`thrown`). A chest full of things worth more still stops the run.
+  - Twenty-ninth trial (same night, after an update): its bed, chest and table were gone,
+    blown away while it stood idle by them, and it stopped with no home and no bed. It had
+    3 raw iron and 360 cobblestone. With no home and no bed it now digs in at night
+    (`hole_up`) instead of working in the dark. By day it makes the shears' two ingots
+    itself: it cuts a tree for planks, then makes a table and a furnace and sets them down
+    where it stands. It smelts with planks as fuel, then shears, and makes the bed at a
+    table it sets down if none is near. A station that won't go down ends that for the run.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
