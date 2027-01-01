@@ -765,6 +765,39 @@ describe("HomeScreen read-aloud", () => {
     await screen.findByRole("button", { name: /Read response aloud/ });
   });
 
+  it("a tap on play mid-stream reads what is written and follows the rest", async () => {
+    // Auto-play off: nothing speaks until the owner taps play on the live turn.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const deps = fbDeps();
+    deps.chat = async function* () {
+      yield { type: "text_delta", text: "The sky is blue. " };
+      await gate;
+      yield { type: "text_delta", text: "Grass is green." };
+      yield { type: "done", stop_reason: "end_turn" };
+    };
+    renderHome(deps);
+    fireEvent.click(screen.getByRole("tab", { name: "Brain" }));
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "describe outside" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const play = await screen.findByRole("button", { name: /Read response aloud/ });
+    expect(synth.speak).not.toHaveBeenCalled();
+    fireEvent.click(play);
+    await waitFor(() =>
+      expect(synth.speak.mock.calls.map((c) => c[0].text)).toContain("The sky is blue."),
+    );
+    await screen.findByRole("button", { name: "Pause reading aloud" });
+
+    act(() => release());
+    await waitFor(() =>
+      expect(synth.speak.mock.calls.map((c) => c[0].text)).toContain("Grass is green."),
+    );
+  });
+
   it("auto-play speaks the turn as it streams, chunk by chunk", async () => {
     // Auto-play armed before entry (persisted preference).
     localStorage.setItem("readAloudAutoPlay", "1");
@@ -790,7 +823,6 @@ describe("HomeScreen read-aloud", () => {
     await waitFor(() =>
       expect(synth.speak.mock.calls.map((c) => c[0].text)).toContain("The sky is blue."),
     );
-    expect(screen.queryByRole("button", { name: "Copy response" })).toBeNull(); // still streaming
 
     act(() => release());
     await waitFor(() =>

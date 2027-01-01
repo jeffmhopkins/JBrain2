@@ -348,15 +348,25 @@ export function HomeScreen({
   // Auto-play: while armed, feed the newest assistant turn to the engine as it streams
   // so it starts speaking sentence-by-sentence without waiting for the whole answer,
   // then flushes on settle. `feed` ignores already-settled turns, so opening an old
-  // chat (or arming auto-play after a turn finished) never re-speaks it.
+  // chat (or arming auto-play after a turn finished) never re-speaks it. A turn the owner
+  // tapped play on mid-stream is fed the same way while it plays, with auto-play off.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fb.turnKey` is recreated each render; the messages it keys are the trigger.
   useEffect(() => {
-    if (convMode === null || !readAloud.available || !readAloud.autoPlay) return;
+    if (convMode === null || !readAloud.available) return;
     const msgs = fb.messages;
     const last = msgs[msgs.length - 1];
     if (!last || last.role !== "assistant" || !last.text) return;
-    readAloud.feed(fb.turnKey(msgs.length - 1), last.text, !last.streaming, sealedLength(last));
-  }, [fb.messages, convMode, readAloud.available, readAloud.autoPlay, readAloud.feed]);
+    const key = fb.turnKey(msgs.length - 1);
+    if (!readAloud.autoPlay && readAloud.playing !== key) return;
+    readAloud.feed(key, last.text, !last.streaming, sealedLength(last));
+  }, [
+    fb.messages,
+    convMode,
+    readAloud.available,
+    readAloud.autoPlay,
+    readAloud.playing,
+    readAloud.feed,
+  ]);
 
   // A Tasks run (or a staged `owner_prefs` approval, which sits in a note conversation
   // about no note) → open its session: flip to the conversation tab that hosts the
