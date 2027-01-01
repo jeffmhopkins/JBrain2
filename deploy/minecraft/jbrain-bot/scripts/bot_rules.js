@@ -74,7 +74,7 @@ export const STUCK_MOVE = 0.5;
 export const HOP_MAX = 16;
 // A trip this long or more is run straight at, hop by hop, before any pathing: the sheep
 // and the trees looked for far off (the owner, 2027-01-01: "as fast as possible").
-export const STRAIGHT_FROM = 80;
+export const STRAIGHT_FROM = 60;
 // A hop that fails at this many lengths (each half the last) is stuck.
 export const HOP_TRIES = 3;
 // The headings tried at each length before it is halved, in degrees off the straight line.
