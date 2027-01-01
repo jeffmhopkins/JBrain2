@@ -39,10 +39,39 @@ class EarTest {
 
     @Test
     fun `the gate sits further over a noisy room as it rises`() {
-        val hum = voice(3000, 0.012)
-        assertEquals(1, heard(Ear.Gate.LOW, hum, voice(600, 0.06), hum))
-        assertEquals(1, heard(Ear.Gate.MEDIUM, hum, voice(600, 0.06), hum))
-        assertEquals(0, heard(Ear.Gate.HIGH, hum, voice(600, 0.06), hum))
+        // ~9.5 dB over the hum: over Low's and Medium's least multiples, under High's.
+        val hum = voice(3000, 0.014)
+        assertEquals(1, heard(Ear.Gate.LOW, hum, voice(600, 0.042), hum))
+        assertEquals(1, heard(Ear.Gate.MEDIUM, hum, voice(600, 0.042), hum))
+        assertEquals(0, heard(Ear.Gate.HIGH, hum, voice(600, 0.042), hum))
+    }
+
+    @Test
+    fun `a voice only a little over a loud room is heard, as the web app's`() {
+        // ~10 dB over: under Medium's full multiple, all the gate asked before.
+        val hum = voice(3000, 0.014)
+        assertEquals(1, heard(Ear.Gate.MEDIUM, hum, voice(600, 0.045), hum))
+    }
+
+    @Test
+    fun `a loud voice asks the room's bumps to stand further over it`() {
+        val hum = voice(2000, 0.014)
+        assertEquals(1, heard(Ear.Gate.MEDIUM, hum, voice(600, 0.3), hum, voice(400, 0.04), hum))
+    }
+
+    @Test
+    fun `a loud room the last listening learned is not a phrase`() {
+        val rooms = Ear.RoomMemory()
+        rooms.remember(Ear.Room(0.03, 0.0), 1_000)
+        assertNull(rooms.recall(2_000 + Ear.ROOM_KEEP_MS))
+        val known = rooms.recall(1_000 + Ear.ROOM_KEEP_MS)
+        val cafe = { room(4000, 0.03) }
+        val fresh = Ear.Cutter(gate = Ear.Gate.MEDIUM)
+        assertTrue((fresh.push(cafe()) + listOfNotNull(fresh.flush())).isNotEmpty())
+        val cutter = Ear.Cutter(gate = Ear.Gate.MEDIUM, room = known)
+        val heard = listOf(cafe(), *over(0.03, voice(600, 0.134)), cafe()).flatMap { cutter.push(it) }
+        assertEquals(1, heard.size)
+        assertTrue(heard.single().startMs > 3_500)
     }
 
     @Test

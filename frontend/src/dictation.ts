@@ -42,6 +42,13 @@ const FLOOR_RISE_NEAR = 0.005;
 const NEAR_VOICE_MS = 2_000;
 // Once open, a phrase hears down to this share of the level that opened it.
 const HOLD = 0.5;
+// The voice's level is read as the 90th percentile of the loud frames, a step of at most
+// `VOICE_STEP` (in natural log, ~0.4 dB) a frame: a door slam moves it a few frames' worth, and
+// a minute of someone else's talk across the room never outweighs the owner's own close up.
+const VOICE_Q = 0.9;
+const VOICE_STEP = 0.05;
+/** A room heard this recently is where the next listening starts from (`recallRoom`). */
+export const ROOM_KEEP_MS = 5 * 60_000;
 
 /** How hard the phone listens before it counts a sound as speech (owner, 2026-12-25: the
  *  engine *"hallucinates when I'm not talking"*). A clip of breath, rustle or a cough sent to
@@ -56,17 +63,42 @@ export const DEFAULT_GATE: Gate = "medium";
 interface GateRule {
   /** The gate never sits below this RMS, however quiet the room. */
   minLevel: number;
-  /** The gate sits this many times over the room's own level. */
+  /** The gate sits at most this many times over the room's own level. */
   overRoom: number;
+  /** And at least this many, in a room loud enough that the voice barely clears it. */
+  leastOverRoom: number;
   /** A phrase with less voiced time than this is a click or a bump, not a word. */
   minVoicedMs: number;
 }
 
 const GATE_RULES: Record<Gate, GateRule> = {
-  low: { minLevel: 0.01, overRoom: 3, minVoicedMs: 120 }, // ~-40 dBFS
-  medium: { minLevel: 0.018, overRoom: 4, minVoicedMs: 250 }, // ~-35 dBFS
-  high: { minLevel: 0.032, overRoom: 6, minVoicedMs: 400 }, // ~-30 dBFS
+  low: { minLevel: 0.01, overRoom: 3, leastOverRoom: 2, minVoicedMs: 120 }, // ~-40 dBFS
+  medium: { minLevel: 0.018, overRoom: 4, leastOverRoom: 2.5, minVoicedMs: 250 }, // ~-35 dBFS
+  high: { minLevel: 0.032, overRoom: 6, leastOverRoom: 3.5, minVoicedMs: 400 }, // ~-30 dBFS
 };
+
+/** What a cutter has learned of where it listens: the room's level and the voice's (0 until a
+ *  voice is heard), as RMS. */
+export interface Room {
+  floor: number;
+  voice: number;
+}
+
+let lastRoom: { room: Room; atMs: number } | null = null;
+
+/** Keep what a listening learned of the room for the next one (`recallRoom`). */
+export function rememberRoom(room: Room, atMs: number = Date.now()): void {
+  lastRoom = { room: { ...room }, atMs };
+}
+
+/** The room the last listening learned, if it ended within `ROOM_KEEP_MS`. Each listening used to
+ *  start from a quiet room's guess, so in a loud one the first second of every dictation opened
+ *  a phrase of the room itself and held it until the floor crept up to it, with the first words
+ *  glued on. A room that has since gone quiet is unlearned in well under a second. */
+export function recallRoom(atMs: number = Date.now()): Room | undefined {
+  if (!lastRoom || atMs - lastRoom.atMs > ROOM_KEEP_MS || atMs < lastRoom.atMs) return undefined;
+  return { ...lastRoom.room };
+}
 
 /** The mic's level as the keyboard's ring shows it (`JBrainVoice`): in decibels, over the span a
  *  voice actually covers, a quiet room (-56 dBFS) to speech close up (-28), so the ring swings
@@ -101,10 +133,18 @@ export interface PhraseLive {
  *
  *  The gate adapts: it sits a `Gate`'s multiple over the room's own level, never below its
  *  floor, tracked on quiet frames and, slowly, through a long phrase, so a fan or a car does not
- *  read as an endless phrase. */
+ *  read as an endless phrase.
+ *
+ *  And the bar to begin a phrase follows the voice as well as the room (owner, 2027-01-01: *"in
+ *  higher, noisier background locations the higher noise floor seems to mess with"*). A fixed
+ *  multiple asked a voice to stand 12 dB over the room on Medium, which a voice in a café or a
+ *  car does not, so it was never heard. The bar sits halfway (in dB) between the room and the
+ *  voice, never higher than the multiple and never under `leastOverRoom`. What holds a phrase
+ *  open, and so where it ends, is the gate as it was. */
 export class PhraseCutter {
   private readonly rule: GateRule;
   private floor: number;
+  private voice = 0;
   private pending = new Float32Array(0);
   private preroll: Float32Array[] = [];
   private phrase: Float32Array[] | null = null;
@@ -119,13 +159,19 @@ export class PhraseCutter {
   /** Told of each phrase while it is said; set to stream phrases for live words. */
   live: PhraseLive | null = null;
 
-  constructor(startMs = 0, gate: Gate = DEFAULT_GATE) {
+  constructor(startMs = 0, gate: Gate = DEFAULT_GATE, room?: Room) {
     this.rule = GATE_RULES[gate];
-    this.floor = this.rule.minLevel / this.rule.overRoom;
+    this.floor = room?.floor ?? this.rule.minLevel / this.rule.overRoom;
+    this.voice = room?.voice ?? 0;
     this.clock = startMs;
     this.lastEnd = startMs;
     // Nothing heard yet: the start of listening is not "soon after speech".
     this.lastVoice = startMs - NEAR_VOICE_MS;
+  }
+
+  /** What has been learned of the room, for `rememberRoom`. */
+  get room(): Room {
+    return { floor: this.floor, voice: this.voice };
   }
 
   /** When the last voiced frame was heard (or listening began). */
@@ -169,16 +215,18 @@ export class PhraseCutter {
     const rms = Math.sqrt(sum / f.length);
     this.level = Math.min(1, rms * 8);
     const gate = Math.max(this.rule.minLevel, this.floor * this.rule.overRoom);
+    const opens = this.opensAt();
     const voiced = rms >= gate;
     this.clock += FRAME_MS;
     const now = this.clock;
     const copy = f.slice();
+    this.hearVoice(rms);
 
     // A frame just under the gate (over half of it) soon after speech is most likely a soft
     // syllable, so it lifts the room only slowly: at the room's own pace, a soft speaker's gate
     // climbed past their own voice until only a peak or two got through, a phrase then dropped as
     // a click. Long after speech it is the room, a fan just switched on.
-    if (!voiced && !this.phrase) {
+    if (rms < opens && !this.phrase) {
       const soft = rms >= gate * HOLD && rms > this.floor && now - this.lastVoice < NEAR_VOICE_MS;
       const rate = soft ? FLOOR_RISE_NEAR : FLOOR_RATE;
       this.floor = this.floor * (1 - rate) + rms * rate;
@@ -222,7 +270,7 @@ export class PhraseCutter {
 
     this.preroll.push(copy);
     while (this.preroll.length * FRAME_MS > PREROLL_MS) this.preroll.shift();
-    if (voiced) {
+    if (rms >= opens) {
       this.phrase = this.preroll;
       this.preroll = [];
       this.count += 1;
@@ -233,6 +281,28 @@ export class PhraseCutter {
       this.lastVoice = now;
     }
     return null;
+  }
+
+  // Halfway, in dB, between the room and the voice: as high as the voice allows, so the room's
+  // own bumps stay under it, and no higher. Before a voice is heard, the gate as it always was.
+  private opensAt(): number {
+    const { minLevel, overRoom, leastOverRoom } = this.rule;
+    const over =
+      this.voice > 0 && this.floor > 0
+        ? Math.min(overRoom, Math.max(leastOverRoom, Math.sqrt(this.voice / this.floor)))
+        : overRoom;
+    return Math.max(minLevel, this.floor * over);
+  }
+
+  // Only a sound that could begin a phrase at the lowest bar says anything about the voice; the
+  // rest is the room, or a voice too soft to hear over it at all.
+  private hearVoice(rms: number): void {
+    if (rms < Math.max(this.rule.minLevel, this.floor * this.rule.leastOverRoom)) return;
+    if (this.voice <= 0) {
+      this.voice = rms;
+      return;
+    }
+    this.voice *= Math.exp(rms > this.voice ? VOICE_STEP * VOICE_Q : -VOICE_STEP * (1 - VOICE_Q));
   }
 
   private close(now: number): Phrase | null {

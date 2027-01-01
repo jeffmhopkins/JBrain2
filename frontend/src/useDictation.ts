@@ -34,6 +34,8 @@ import {
   PhraseCutter,
   afterKept,
   heardLevel,
+  recallRoom,
+  rememberRoom,
 } from "./dictation";
 import { getDictationGate } from "./dictationGate";
 import { LiveListening, type LiveStream, canStreamUploads } from "./liveDictation";
@@ -242,6 +244,8 @@ export function useDictation(handlers: Handlers): Dictation {
 
   function tick(c: PhraseCutter) {
     lastTick.current = Date.now();
+    // Kept as it goes, not at stop: a listening ends by many ways (pause, send, idle, unmount).
+    rememberRoom(c.room, lastTick.current);
     if (c.nowMs - c.lastVoiceMs > IDLE_OFF_MS) stop();
   }
 
@@ -300,7 +304,7 @@ export function useDictation(handlers: Handlers): Dictation {
           return;
         }
         const down = new Downsampler(ctx.sampleRate);
-        const c = new PhraseCutter(0, getDictationGate());
+        const c = new PhraseCutter(0, getDictationGate(), recallRoom());
         cutter.current = c;
         // A listening just stopped keeps its last phrase's words up until they land; by then a new
         // one may be showing its own, which that late "" must not take away.

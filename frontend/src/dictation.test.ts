@@ -8,10 +8,13 @@ import {
   type Phrase,
   PhraseCutter,
   RATE,
+  ROOM_KEEP_MS,
   afterKept,
   heardLevel,
   isGate,
   placePhrase,
+  recallRoom,
+  rememberRoom,
   showLive,
   typedOverLive,
 } from "./dictation";
@@ -213,11 +216,65 @@ describe("PhraseCutter's gate", () => {
     // A steady hum the floor learns, then a voice only a little louder than it.
     // The hum stays under every gate's own minimum, so the room's level is learned from it;
     // the voice clears each minimum, and only the room multiple tells the gates apart.
-    const hum = voice(3_000, 0.012);
-    const over = [hum, voice(600, 0.06), hum];
+    // The voice stands ~9.5 dB over it: over Low's and Medium's least multiples, under High's.
+    const hum = voice(3_000, 0.014);
+    const over = [hum, voice(600, 0.042), hum];
     expect(heard("low", ...over)).toHaveLength(1);
     expect(heard("medium", ...over)).toHaveLength(1);
     expect(heard("high", ...over)).toHaveLength(0);
+  });
+
+  it("hears a voice that stands only a little over a loud room", () => {
+    // ~10 dB over a steady room: under Medium's full multiple (12 dB), which is all the gate
+    // asked before, so in a café or a car the words were never heard.
+    const hum = voice(3_000, 0.014);
+    const out = heard("medium", hum, voice(600, 0.045), hum);
+    expect(out).toHaveLength(1);
+    expect((out[0] as Phrase).endMs - (out[0] as Phrase).startMs).toBeLessThan(1_200);
+  });
+
+  it("asks a loud voice to stand further over the room before it begins", () => {
+    // A loud voice learned, the bar sits well over the room: a bump ~9 dB over it, which a soft
+    // voice's bar would take, is left alone.
+    const c = new PhraseCutter(0, "medium");
+    const hum = voice(2_000, 0.014);
+    const bump = voice(400, 0.04);
+    expect(feed(c, hum, voice(600, 0.3), hum, bump, hum)).toHaveLength(1);
+  });
+
+  it("keeps the room between listenings", () => {
+    const loud = { floor: 0.03, voice: 0 };
+    rememberRoom(loud, 1_000);
+    expect(recallRoom(1_000 + ROOM_KEEP_MS)).toEqual(loud);
+    expect(recallRoom(2_000 + ROOM_KEEP_MS)).toBeUndefined();
+    expect(recallRoom(500)).toBeUndefined();
+  });
+
+  it("does not take a loud room it already knows for a phrase", () => {
+    // A café at ~-30 dBFS. Started from a quiet room's guess, the room itself opens a phrase at
+    // once; started from the room the last listening learned, only the voice over it does.
+    const cafe = () => hiss(4_000, 0.03, 11);
+    const said = hiss(600, 0.03, 12);
+    const speech = voice(600, 0.134);
+    for (let i = 0; i < said.length; i++) said[i] = (said[i] as number) + (speech[i] as number);
+    const fresh = new PhraseCutter(0, "medium");
+    const guessed = [...feed(fresh, cafe())];
+    const last = fresh.flush();
+    if (last) guessed.push(last);
+    expect(guessed.length).toBeGreaterThan(0);
+    expect((guessed[0] as Phrase).startMs).toBeLessThan(500);
+
+    const known = new PhraseCutter(0, "medium", { floor: 0.03, voice: 0 });
+    const out = feed(known, cafe(), said, cafe());
+    expect(out).toHaveLength(1);
+    expect((out[0] as Phrase).startMs).toBeGreaterThan(3_500);
+    expect(known.room.floor).toBeGreaterThan(0.025);
+    expect(known.room.voice).toBeGreaterThan(0.06);
+  });
+
+  it("hears speech at once in a room that has gone quiet since", () => {
+    const c = new PhraseCutter(0, "medium", { floor: 0.03, voice: 0.1 });
+    expect(feed(c, silence(300), voice(500, 0.06), silence(1_000))).toHaveLength(1);
   });
 
   it("cuts a long run of speech no sooner at a higher step", () => {
