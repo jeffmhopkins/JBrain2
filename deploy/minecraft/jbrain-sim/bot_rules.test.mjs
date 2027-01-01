@@ -1102,3 +1102,13 @@ test("a home spot keeps its four sides level for the bed's head, and passes the 
   assert.ok(Math.abs(near.x) + Math.abs(near.z) > 4, JSON.stringify(near));
   assert.equal(r.homeSpot({ x: 0, y: 65, z: 0 }, flat, () => false), null);
 });
+
+test("a full chest throws out rubble, the smallest stack first, keeping 128 cobblestone", () => {
+  const it = (slot, id, amount) => ({ slot, typeId: `minecraft:${id}`, amount });
+  assert.equal(r.rubbleSlot([it(0, "diamond", 3), it(1, "dirt", 64), it(2, "granite", 12)]), 2);
+  assert.equal(r.rubbleSlot([it(0, "diamond", 3), it(1, "raw_iron", 9)]), -1);
+  // Cobblestone only past its keep.
+  assert.equal(r.rubbleSlot([it(0, "cobblestone", 64), it(1, "cobblestone", 64)]), -1);
+  assert.equal(r.rubbleSlot([it(0, "cobblestone", 64), it(1, "cobblestone", 64), it(2, "cobblestone", 20)]), 2);
+  assert.ok(!r.isRubble("raw_iron") && r.isRubble("minecraft:tuff"));
+});

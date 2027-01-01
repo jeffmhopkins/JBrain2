@@ -1298,6 +1298,13 @@ sleep in a bed at all.
     reach, and stopped with nothing to make one with. With no pickaxe in the chest it now
     takes sticks and cobblestone out of it too, and three iron ingots at hand make an
     iron pickaxe ahead of stone.
+  - Twenty-eighth trial (same night): stopped at once with "the chests are full", its one
+    chest full of what its mines dug up. A deposit into a full chest now throws rubble
+    away (cobblestone, cobbled deepslate, dirt, gravel, tuff, granite, diorite, andesite and
+    the like, never anything else): the pack's own at once, and the chest's, the smallest
+    stack first, to make room for anything worth more. The chest always keeps 128
+    cobblestone for walls, furnaces and pickaxes. It answers with what it threw away
+    (`thrown`). A chest full of things worth more still stops the run.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

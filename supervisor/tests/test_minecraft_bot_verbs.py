@@ -292,7 +292,11 @@ def test_a_result_keeps_only_known_fields_of_the_right_type() -> None:
         "status": "done",
         **fight,
     }
-    stored = {"moved": {"cobblestone": 40, "raw_iron": 5}, "left": {"dirt": 3}}
+    stored = {
+        "moved": {"cobblestone": 40, "raw_iron": 5},
+        "left": {"dirt": 3},
+        "thrown": {"granite": 20},
+    }
     assert bv.result_fields({"ev": "bot", "status": "done", **stored}) == {
         "status": "done",
         **stored,

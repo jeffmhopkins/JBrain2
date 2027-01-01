@@ -634,6 +634,8 @@ _FIELDS: dict[str, Callable[[Any], Any]] = {
     "missing": _missing,
     "moved": _tally,
     "left": _tally,
+    # A deposit into a full chest: the rubble it threw away for room.
+    "thrown": _tally,
     "skipped": _flag,
     "ores": _ores,
     "reached": _flag,
