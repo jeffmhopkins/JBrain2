@@ -275,6 +275,7 @@ async def live_events(job: DrawJob) -> AsyncIterator[bytes]:
                 "written": job.written,
                 "picture": job.picture,
                 "description": job.description,
+                "progress": job.progress,
             }
         )
         loop = asyncio.get_running_loop()
@@ -402,6 +403,9 @@ class DrawJob:
     written: int = 0
     # The picture the painter is on now, a data URL, so a screen that joins late shows it too.
     picture: str = ""
+    # A painting's pictures painted of those it expects, and the picture being painted's step
+    # of its steps, for the screen's two bars; None for a drawing, which paints none.
+    progress: dict[str, int] | None = None
     # "draw" for a puppet, "describe" for a voice description, "voice" for a designed voice.
     kind: str = "draw"
     # A described voice as the model writes it, decoded from its JSON answer as it streams.
@@ -451,6 +455,7 @@ class DrawJob:
             "written": self.written,
             "kind": self.kind,
             "description": self.description,
+            "progress": self.progress,
             "started_at": datetime.fromtimestamp(self.started, UTC).isoformat(),
             "seconds": round((self.ended or time.time()) - self.started, 1),
         }
@@ -460,6 +465,11 @@ class DrawJob:
         merged = self.thinking + text
         self.thinking = merged if len(merged) <= THINKING_MAX else "…" + merged[-THINKING_MAX:]
         self._tell({"type": "thinking", "text": text})
+
+    def painted(self, done: int, total: int, step: int, steps: int) -> None:
+        """How far a painting is, sent live: the image model's every step reaches it."""
+        self.progress = {"done": done, "total": total, "step": step, "steps": steps}
+        self._tell({"type": "progress", **self.progress})
 
     async def show(self, jpeg: bytes) -> None:
         """A picture as it is painted, sent live; only the newest is kept."""
@@ -639,7 +649,7 @@ async def generate(
     llm = cast(LlmRouter, request.app.state.llm_router)
 
     # The high-def image model when the box can run it (`puppet_picture.OnHd`).
-    painter = puppet_picture.OnHd(render) if render is not None else None
+    painter = puppet_picture.OnHd(render, job.painted) if render is not None else None
 
     async def run() -> None:
         entered = False

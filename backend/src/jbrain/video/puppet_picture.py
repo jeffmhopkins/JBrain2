@@ -411,15 +411,48 @@ class _Render(Protocol):
 # the standard one (owner's pick, 2027-01-01). Side by side on the box, the 9B held a shrug's
 # palms up where the 4B made fists, and its mouths read clearer, for about twice the time an
 # edit (38 s to 17 s for one picture). A puppet is painted once, so the wait is paid once.
+# How far a puppet job is: pictures painted, pictures it expects to paint, and the picture
+# being painted's sampler step of its steps (0 of 0 while the image model loads).
+Progress = Callable[[int, int, int, int], None]
+
+
+def expect(render: object, pictures: int) -> None:
+    """Tell a renderer that counts a job's pictures (`OnHd`) that `pictures` more are coming,
+    or fewer with a negative count, so the screen's bar knows the whole job up front rather than
+    growing its end as it goes (owner, 2027-01-01: "for the whole puppet and for everything for
+    each painting"). A retry adds its picture when it starts."""
+    add = getattr(render, "expect", None)
+    if add is not None:
+        add(pictures)
+
+
+def head_pictures(look: Look, *, screen: bool, blink: bool = True) -> int:
+    """The pictures `_head` paints: a screen to cut out on when there is no cutout model, the
+    blink unless it is given, and every mouth."""
+    return int(screen) + int(blink) + len(look.order)
+
+
 class OnHd:
     """The image renderer with each puppet step asked of the high-def model when the renderer
     can run it (`resolved`), and of its default otherwise, so a box without the 9B still
     paints. One is made for each puppet job: once the 9B finds no room beside the warm language
-    model, the rest of that job paints on the default too, rather than failing the puppet."""
+    model, the rest of that job paints on the default too, rather than failing the puppet. It
+    also counts the job's pictures and each one's steps for `progress`."""
 
-    def __init__(self, render: Any) -> None:
+    def __init__(self, render: Any, progress: Progress | None = None) -> None:
         self._render = render
         self._standard = False
+        self._progress = progress
+        self.done = 0
+        self.total = 0
+
+    def expect(self, pictures: int) -> None:
+        self.total = max(self.done, self.total + pictures)
+        self._tell(0, 0)
+
+    def _tell(self, step: int, steps: int) -> None:
+        if self._progress is not None:
+            self._progress(self.done, self.total, step, steps)
 
     def _model(self, kind: str) -> str | None:
         from jbrain.image_gen.render import EDIT_HD_MODEL, GEN_HD_MODEL
@@ -433,15 +466,26 @@ class OnHd:
     async def _on(self, kind: str, call: Any, **kw: Any) -> Any:
         from jbrain.image_gen.render import NoRoomError
 
+        # A picture no step expected (a path that counts none) still shows as one more.
+        if self.done >= self.total:
+            self.total = self.done + 1
+        self._tell(0, 0)
+
+        def ticked(step: int, steps: int, _preview: bytes | None) -> None:
+            self._tell(step, steps)
+
         model = self._model(kind)
         try:
-            return await call(model=model, **kw)
+            out = await call(model=model, on_progress=ticked, **kw)
         except NoRoomError:
             if model is None:
                 raise
             # The 9B wants room the warm language model may hold; the 4B fits beside it.
             self._standard = True
-            return await call(model=None, **kw)
+            out = await call(model=None, on_progress=ticked, **kw)
+        self.done += 1
+        self._tell(0, 0)
+        return out
 
     async def render_generate(
         self, *, prompt: str, aspect: str | None, resolution: str | None, seed: object = None
@@ -1399,6 +1443,7 @@ class _Painter:
         img = await self.edit(prompt)
         for again in range(tries):
             if again:
+                expect(self.render, 1)
                 img = await self.edit(prompt, again=again)
             seen = await verdict(img)
             if seen.wrong is None:
@@ -1479,6 +1524,8 @@ async def _head(
     if backdrop and matte is None:
         # No cutout model, or it kept nothing like a face: the older way, a painted screen.
         color = SCREENS[1] if greenish(p.face) else SCREENS[0]
+        if cutout is not None:
+            expect(p.render, 1)  # counted on the cutout model, which kept nothing
         await say(f"Putting it on a {color} screen to cut out…\n")
         png, *_ = await p.render.render_edit(
             prompt=SCREEN.format(color=color), source_bytes=p.png, resolution="medium", seed=p.seed
@@ -1671,6 +1718,7 @@ async def repaint(
     if mouth is None and area is None:
         if not change:
             raise PaintError("Say what should change.")
+        expect(render, 1 + head_pictures(look, screen=cutout is None))
         await say("Changing the face…\n")
         png, *_ = await render.render_edit(
             prompt=CHANGE.format(change=change), source_bytes=p.png, resolution="medium", seed=seed
@@ -1690,9 +1738,11 @@ async def repaint(
             raise PaintError("Give the mouth a smaller box.")
     # One mouth alone has no other painting to hold its teeth to; every mouth moved together
     # is held to its first teeth as a new painting is.
+    names = (mouth,) if mouth is not None else look.order
+    expect(render, len(names))
     await p.shown(p.face)
     p.hair = await facial_hair(p.router, p.face, local_only=local_only)
-    edits = await p.mouths((mouth,) if mouth is not None else look.order, change)
+    edits = await p.mouths(names, change)
     if not edits:
         raise PaintError("The repainted mouth still wasn't right; try other words.")
     mouths = dict(parts.mouths) if mouth is not None else {}
@@ -1728,6 +1778,7 @@ async def paint(
     subject = " ".join(words.split())[:WORDS_MAX]
     if not subject and photo is None:
         raise PaintError("Say what the puppet should look like, or attach a photo.")
+    expect(render, 1 + head_pictures(look, screen=cutout is None))
     if photo is not None:
         await say("Turning the photo into the puppet…\n")
         # Decoding a phone's photo takes a while; the server keeps answering meanwhile.

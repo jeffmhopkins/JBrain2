@@ -1335,7 +1335,7 @@ async def test_a_puppet_paints_on_the_high_def_model_and_falls_back_without_it()
     await off.render_generate(prompt="p", aspect="1:1", resolution="medium")
     await off.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
     assert standard.models == [None, None]
-    assert hd.asks[0] == {
+    assert {k: v for k, v in hd.asks[0].items() if k != "on_progress"} == {
         "prompt": "p",
         "source_bytes": b"x",
         "resolution": "medium",
@@ -1354,3 +1354,51 @@ async def test_a_puppet_with_no_room_for_the_high_def_model_paints_on_the_standa
     await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
     # Once full, the rest of the job stays on the standard model: one puppet, one look.
     assert full.models == ["flux2-klein-9b-edit", None, None]
+
+
+class _Bar:
+    """The screen's bars, faked: every (done, total, step, steps) a job reported."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[int, int, int, int]] = []
+
+    def __call__(self, done: int, total: int, step: int, steps: int) -> None:
+        self.seen.append((done, total, step, steps))
+
+
+async def test_a_painting_knows_its_pictures_up_front_and_counts_each_repaint() -> None:
+    yes, no = '{"same": true}', '{"same": false, "changed": "a mustache appeared"}'
+    off = '{"shape": false, "same": true, "changed": "the mouth is too wide"}'
+    # "mm" is painted twice, "oo" and "eh" three times each: five pictures no plan foresaw.
+    vision = _Checker([yes, no, yes, yes, off, off, off, no, f"Sure: {no}", no])
+    inner, bar = _Render(), _Bar()
+    await pp.paint(pp.OnHd(inner, bar), vision, "a fox", say=_quiet, seed=5)  # type: ignore[arg-type]
+    # Face, screen (no cutout model), blink, and seven mouths, before anything is painted.
+    assert bar.seen[0][:2] == (0, 3 + len(pp.CLAY.order))
+    assert bar.seen[-1][:2] == (len(inner.calls), len(inner.calls)) == (15, 15)
+    assert all(done <= total for done, total, *_ in bar.seen)
+
+
+async def test_a_picture_reports_its_steps_as_the_image_model_takes_them() -> None:
+    class Ticks:
+        def resolved(self, kind: str, model: str | None = None) -> str | None:
+            return None
+
+        async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+            for step in (1, 2, 3, 4):
+                kw["on_progress"](step, 4, None)
+            return b"e", None
+
+    bar = _Bar()
+    on = pp.OnHd(Ticks(), bar)
+    on.expect(2)
+    await on.render_edit(prompt="p", source_bytes=b"x", resolution="medium")
+    assert bar.seen == [
+        (0, 2, 0, 0),
+        (0, 2, 0, 0),
+        (0, 2, 1, 4),
+        (0, 2, 2, 4),
+        (0, 2, 3, 4),
+        (0, 2, 4, 4),
+        (1, 2, 0, 0),
+    ]

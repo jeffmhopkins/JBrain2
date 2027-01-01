@@ -162,7 +162,7 @@ async def _quiet(text: str) -> None:
 GESTURES = ("wave", "point")
 
 
-async def _paint(render: _Render | None = None, **kw: Any) -> puppets.Puppet:
+async def _paint(render: Any = None, **kw: Any) -> puppets.Puppet:
     kw.setdefault("gestures", GESTURES)
     return await pb.paint(
         render or _Render(),
@@ -535,3 +535,14 @@ async def test_a_waist_up_puppet_never_nods_and_its_face_patches_are_cut_out() -
     got = await _paint(gestures=())
     assert got.motion["bob"] == 0
     assert '<g mask="url(#cutface)"><image id="eye-l"' in got.rig
+
+
+async def test_a_waist_up_painting_counts_its_pictures_through_repaints_and_dropped_poses() -> None:
+    bar: list[tuple[int, int]] = []
+    # The wave moves the face twice, so it and its in-between are never kept; the point once.
+    inner = _Render(bad={"wave": 2, "point": 1})
+    on = pp.OnHd(inner, lambda done, total, *_: bar.append((done, total)))
+    await _paint(on)
+    # Figure, blink, every mouth, and each gesture with its in-between, before any is painted.
+    assert bar[0] == (0, 2 + len(pp.CLAY.order) + 2 * len(GESTURES))
+    assert bar[-1] == (len(inner.calls), len(inner.calls))

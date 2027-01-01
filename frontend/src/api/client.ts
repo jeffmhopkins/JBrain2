@@ -9139,6 +9139,15 @@ export interface PuppetList {
   names?: Record<string, string>;
 }
 
+/** How far a painting is: pictures painted of those it expects, and the picture being
+ *  painted's step of its steps (0 of 0 while the image model loads). */
+export interface PuppetProgress {
+  done: number;
+  total: number;
+  step: number;
+  steps: number;
+}
+
 /** One piece of a drawing's live feed (GET /api/puppets/jobs/{id}/live). */
 export type PuppetLiveEvent =
   | {
@@ -9147,7 +9156,10 @@ export type PuppetLiveEvent =
       written: number;
       picture?: string;
       description?: string;
+      /** Null for a drawing, and absent from a box older than the painting's bars. */
+      progress?: PuppetProgress | null;
     }
+  | ({ type: "progress" } & PuppetProgress)
   | { type: "thinking"; text: string }
   | { type: "picture"; picture: string }
   | { type: "written"; written: number }
@@ -9175,6 +9187,8 @@ export interface PuppetJob {
   kind?: "draw" | "describe" | "voice";
   /** A "describe" job's description so far, whole once it is done. */
   description?: string;
+  /** How far a painting is; null for a drawing, absent from an older box. */
+  progress?: PuppetProgress | null;
 }
 
 /** A line in a puppet's voice: the WAV as base64, its length, and Rhubarb's mouth cues. */
