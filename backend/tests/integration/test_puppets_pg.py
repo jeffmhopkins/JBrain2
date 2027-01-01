@@ -268,7 +268,7 @@ async def test_the_puppets_api_end_to_end(
 
     async def say(puppet: pp.Puppet, words: str) -> puppets_api.Said:
         said.append((puppet.voice, words))
-        return b"RIFFwav", 1.5, [{"start": 0.0, "end": 1.0, "value": "B"}]
+        return b"RIFFwav", 1.5, [{"start": 0.0, "end": 1.0, "value": "B"}], None
 
     app.dependency_overrides[puppets_api.puppet_speaker] = lambda: say
     with TestClient(app) as client:
@@ -405,6 +405,7 @@ async def test_the_puppets_api_end_to_end(
         body = spoken.json()
         assert base64.b64decode(body["audio"]) == b"RIFFwav" and body["cues"][0]["value"] == "B"
         assert said[-1] == ("kokoro-af_sky", "Hello there")
+        assert body["gestures"] == []
         assert client.post("/api/puppets/scout/say", json={"text": "hi"}).status_code == 200
         assert said[-1][0] == "kokoro-af_bella"
         # A voice picked for it is the one it then speaks in.
@@ -416,6 +417,9 @@ async def test_the_puppets_api_end_to_end(
         assert (
             client.post(f"/api/puppets/{draft['id']}/say", json={"text": "   "}).status_code == 422
         )
+        # A line of gestures alone has nothing to say.
+        shrug = client.post(f"/api/puppets/{draft['id']}/say", json={"text": "[shrug] "})
+        assert shrug.status_code == 422
 
         # With Qwen3 on the box, a new puppet speaks in one of its speakers.
         async def qwen_roster(*_: object) -> dict[str, object]:

@@ -348,3 +348,85 @@ async def test_lines_are_lip_read_one_at_a_time_and_counted_as_spoken() -> None:
         lines, voice=None, fetch=fetch, mouth=mouth, on_line=lambda: counted.append(1)
     )
     assert most == 1 and len(counted) == 8
+
+
+async def test_gesture_tags_come_out_before_a_line_is_spoken_and_are_timed() -> None:
+    spoken: list[str] = []
+    read: list[str] = []
+    heard: list[int] = []
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        spoken.append(params["text"])
+        return kokoro_wav(1.0)
+
+    async def mouth(wav: bytes, text: str) -> list[dict[str, object]] | None:
+        read.append(text)
+        return None
+
+    async def words(wav: bytes) -> list[tuple[str, float]]:
+        heard.append(len(wav))
+        return [("hello", 0.1), ("there", 0.6)]
+
+    lines = ["[wave] Hello [point] there.", "No tags."]
+    clips = await nar.synthesize(lines, voice=None, fetch=fetch, mouth=mouth, words=words)
+    assert sorted(spoken) == sorted(read) == ["Hello there.", "No tags."]
+    assert [c.text for c in clips] == ["Hello there.", "No tags."]
+    assert clips[0].gestures == [
+        {"start": 0.1, "gesture": "wave"},
+        {"start": 0.6, "gesture": "point"},
+    ]
+    # Only a line with tags is listened to.
+    assert clips[1].gestures is None and len(heard) == 1
+    with pytest.raises(nar.NarrationError, match="empty"):
+        await nar.synthesize(["[wave]"], voice=None, fetch=fetch)
+
+
+async def test_unheard_tags_are_timed_by_the_letters() -> None:
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(1.0)
+
+    async def words(wav: bytes) -> list[tuple[str, float]]:
+        raise httpx.ConnectError("down")
+
+    clips = await nar.synthesize(["Hi [wave] you"], voice=None, fetch=fetch, words=words)
+    assert clips[0].gestures == [{"start": round(3 / 6, 3), "gesture": "wave"}]
+    plain = await nar.synthesize(["Hi [wave] you"], voice=None, fetch=fetch)
+    assert plain[0].gestures == clips[0].gestures
+
+
+async def test_tags_are_timed_by_the_speech_services_own_words() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/audio/transcriptions":
+            words = [{"word": " Hello", "start": 0.05, "end": 0.4}]
+            words.append({"word": " there", "start": 0.55, "end": 0.9})
+            return httpx.Response(200, json={"text": "Hello there", "segments": [{"words": words}]})
+        if request.url.path == "/mouth":
+            return httpx.Response(503)
+        assert request.url.params["text"] == "Hello there."
+        return httpx.Response(200, content=kokoro_wav(1.0))
+
+    real = httpx.AsyncClient
+
+    def client(**kw: object) -> httpx.AsyncClient:
+        kw.pop("transport", None)  # the speech-to-text client names its own, None
+        return real(transport=httpx.MockTransport(handler), **kw)  # type: ignore[arg-type]
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(nar.httpx, "AsyncClient", client)
+    try:
+        clips = await nar.synthesize(["Hello [wave] there."], voice=None, tts_url="http://t:8000")
+    finally:
+        mp.undo()
+    assert clips[0].gestures == [{"start": 0.55, "gesture": "wave"}]
+
+
+async def test_a_gesture_timing_bug_never_costs_the_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fetch(params: dict[str, str]) -> bytes:
+        return kokoro_wav(0.5)
+
+    def broken(*_a: object) -> list[dict[str, object]]:
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(nar.gesture_tags, "timed", broken)
+    clips = await nar.synthesize(["Hi [wave] you"], voice=None, fetch=fetch)
+    assert clips[0].text == "Hi you" and clips[0].gestures is None

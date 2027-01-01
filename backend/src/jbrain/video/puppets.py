@@ -773,10 +773,27 @@ def _number(value: object) -> float | None:
     return n if n == n and abs(n) != float("inf") else None
 
 
+def is_body_rig(rig: str) -> bool:
+    """A waist-up puppet's rig (`puppet_body`), stored or prefixed for a page."""
+    return 'id="figure"' in rig or '-figure"' in rig
+
+
+def _box_at(puppet: Puppet, corner: str) -> str:
+    """Where a presenter's box goes: its corner, 2% in. A waist-up puppet's body runs off the
+    frame's bottom edge like a TV medium shot (owner, 2027-01-01: "so it doesn't look like it's
+    on a table"), so it stands on that edge in whichever corner's side it was given."""
+    vert, horiz = corner.split("_")
+    if is_body_rig(puppet.rig):
+        return f"bottom:0;{horiz}:2%"
+    return f"{vert}:2%;{horiz}:2%"
+
+
 def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Each narration line the page plays, with its start, length and the manifest's mouth
-    cues: `[{start, dur, cues: [[start, end, shape], ...]}]`."""
+    """Each narration line the page plays, with its start, length, the manifest's mouth cues
+    and its scripted arm gestures: `[{start, dur, cues: [[start, end, shape], ...],
+    gestures: [[start, name], ...]}]`, gestures only on a line that has them."""
     cues_by_name: dict[str, list[list[Any]]] = {}
+    moves_by_name: dict[str, list[list[Any]]] = {}
     for line in (manifest or {}).get("narration") or []:
         if not isinstance(line, dict) or not isinstance(line.get("name"), str):
             continue
@@ -788,6 +805,13 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
             and _number(c["start"]) is not None
         ]
         cues_by_name[line["name"]] = cues
+        moves_by_name[line["name"]] = [
+            [g["start"], g["gesture"]]
+            for g in line.get("gestures") or []
+            if isinstance(g, dict)
+            and _number(g.get("start")) is not None
+            and isinstance(g.get("gesture"), str)
+        ]
     out: list[dict[str, Any]] = []
     for tag in page_root.tags(page):
         if tag.name != "audio":
@@ -801,7 +825,11 @@ def spoken_lines(page: str, manifest: dict[str, Any] | None) -> list[dict[str, A
             continue
         # jb_puppet.js finds a cue by binary search, so they go in time order.
         cues = sorted(cues_by_name.get(name, []), key=lambda c: float(c[0]))
-        out.append({"start": round(start, 3), "dur": round(dur, 3), "cues": cues})
+        entry: dict[str, Any] = {"start": round(start, 3), "dur": round(dur, 3), "cues": cues}
+        if moves := sorted(moves_by_name.get(name, []), key=lambda g: float(g[0])):
+            entry["gestures"] = moves
+        out.append(entry)
+
     return out
 
 
@@ -980,13 +1008,12 @@ def add_presenter(
         )
     seconds = root.seconds()
     key = "pp1"
-    vert, horiz = corner.split("_")
     # No z-index: last in the root, it draws over the page's scenes, and a fade the page
     # stacks above them still covers it.
     box = (
         f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
         f' data-start="0" data-duration="{seconds or 0:g}"'
-        f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
+        f' style="position:absolute;{_box_at(puppet, corner)};height:{size * 100:.1f}%;'
         f'aspect-ratio:0.85;max-width:96%;pointer-events:none">'
         f"{rig_for_page(puppet.rig, key)}</div>"
     )
@@ -1043,12 +1070,11 @@ def with_presenter(
     if not lines:
         raise PresenterError("A presenter speaks the narration, and this video has none.")
     key = "pp1"
-    vert, horiz = corner.split("_")
     # No z-index: placed last before the fade-out, it stacks over the recipe and under #fin.
     box = (
         f'<div class="pp" data-scene="presenter" data-text="{htmllib.escape(puppet.name)}"'
         f' data-start="0" data-duration="{_root_seconds(page)}"'
-        f' style="position:absolute;{vert}:2%;{horiz}:2%;height:{size * 100:.1f}%;'
+        f' style="position:absolute;{_box_at(puppet, corner)};height:{size * 100:.1f}%;'
         f'aspect-ratio:0.85;max-width:96%;pointer-events:none">'
         f"{rig_for_page(puppet.rig, key)}</div>"
     )

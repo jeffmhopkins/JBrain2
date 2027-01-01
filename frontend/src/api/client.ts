@@ -9183,6 +9183,8 @@ export interface PuppetSaid {
   media_type: string;
   duration_s: number;
   cues: { start: number; end: number; value: string }[];
+  /** The arm gestures the line's tags scripted, seconds from its start. */
+  gestures?: { start: number; gesture: string }[];
 }
 
 export const api = {

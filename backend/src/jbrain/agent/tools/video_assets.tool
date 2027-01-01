@@ -1,6 +1,6 @@
 ---
 name: video_assets
-version: 7
+version: 8
 permission: web
 side_effecting: true
 cost_class: standard
@@ -29,7 +29,7 @@ params:
         type: string
     narration:
       type: array
-      description: "Lines to speak in the owner's read-aloud voice (or with `voice_of`, a puppet's own), one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration. Over about a minute of speech in all, they are spoken in the background."
+      description: "Lines to speak in the owner's read-aloud voice (or with `voice_of`, a puppet's own), one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration. Over about a minute of speech in all, they are spoken in the background. For a waist-up puppet (the puppets list names its gestures), script its arms into the lines with a tag just before the word a gesture lands on: [wave], [explain], [point], [shrug] or [together], as in \"[wave] Hello there! This is [point] our garden.\" The tags are not spoken; each pose holds until the next one or about two seconds. Use a few per line at most, on the words that matter."
       items:
         type: string
     voice_of:

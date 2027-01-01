@@ -53,7 +53,7 @@ from jbrain.audio.voice_clones import VoiceCloneRepo
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
-from jbrain.video import audio_data, mix, narration, puppets
+from jbrain.video import audio_data, gesture_tags, mix, narration, puppets
 from jbrain.video.puppet_store import PuppetRepo
 from jbrain.video.recipes import AUTO_CAP_S
 from jbrain.video.render import MAX_ENTRIES
@@ -612,6 +612,7 @@ def build_video_asset_handlers(
                 "text": c.text,
                 "duration_s": c.duration_s,
                 **({"mouth": c.mouth} if c.mouth else {}),
+                **({"gestures": c.gestures} if c.gestures else {}),
                 # Which voice spoke it, so a puppet never mouths lines in another's.
                 **({"voice": voice.params["voice"]} if voice and "voice" in voice.params else {}),
             }
@@ -725,7 +726,7 @@ def predicted_speech_s(lines: list[str], voice: Voice | None) -> float:
         speed = float((voice.params if voice else {}).get("speed", 1.0))
     except ValueError:
         speed = 1.0
-    chars = sum(len(line.strip()) for line in lines)
+    chars = sum(len(gesture_tags.split(line.strip()).text) for line in lines)
     return chars / (_CHARS_PER_SPEECH_S * max(speed, 0.1))
 
 
@@ -736,7 +737,10 @@ def _speakable(lines: list[str], tts_url: str, fetch: object) -> None:
         raise _Refused(
             f"A video takes at most {narration.MAX_LINES} narration lines. {_WITHOUT_NARRATION}"
         )
-    if any(len(line.strip()) > narration.LINE_CHARS for line in lines):
+    spoken = [gesture_tags.split(line.strip()).text for line in lines]
+    if any(not line for line in spoken):
+        raise _Refused(f"A narration line is empty. {_WITHOUT_NARRATION}")
+    if any(len(line) > narration.LINE_CHARS for line in spoken):
         raise _Refused(
             f"A narration line is over {narration.LINE_CHARS} characters. {_WITHOUT_NARRATION}"
         )
@@ -1036,6 +1040,7 @@ def _summary(
             f"{n['name']} {float(n['duration_s']):.1f} s suggested start"
             f" {float(n['suggested_start_s']):.2f} s"
             + (f' "{n["text"]}"' if script and n.get("text") else "")
+            + _gestures_said(n)
             for n in lines
         )
         out.append(f"Narration ({len(lines)}): {shown}.")
@@ -1053,3 +1058,13 @@ def _brief(manifest: dict[str, Any]) -> str:
     if n := len(manifest.get("more_tracks") or []):
         parts.append(f"{n} more song{'s' if n != 1 else ''}")
     return ", ".join(parts) or "no assets"
+
+
+def _gestures_said(line: dict[str, Any]) -> str:
+    """The arm gestures a line's tags scripted, so the model sees its tags were taken."""
+    moves = [g for g in line.get("gestures") or [] if isinstance(g, dict)]
+    if not moves:
+        return ""
+    return " gestures " + ", ".join(
+        f"{g.get('gesture')} at {float(g.get('start') or 0):.1f} s" for g in moves
+    )

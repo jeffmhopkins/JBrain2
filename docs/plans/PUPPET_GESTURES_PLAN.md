@@ -1,6 +1,6 @@
 # Waist-up puppets with scripted gestures — build plan
 
-> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** G0✅ G1🟡 G2◻️ G3◻️
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** G0✅ G1🟡 G2🟡 G3🟡
 
 The owner wants a painted puppet framed from the waist up, with arms that move, and wants those
 movements "scripted into the delivery" (2027-01-01: "I would prefer if we had a waist-high puppet,
@@ -98,11 +98,23 @@ Jerv writes a gesture in a narration line as a bracketed word before the word it
   The face's patches lie under a second copy of the cutout, as a mouth's area can run past the chin, and a pose that can't be cut out over a cut-out body is left out. The figure doesn't nod, since tipping it as one piece lifted a corner of the body off the stage's edge. The fence now holds 32 pictures, 100 KB each, in a rig of 640 KB; a head-only face keeps its 60 KB. **Give it arms** paints a
   head-only puppet's face out to the hips on a tall picture and makes it again from there. A cartoon or comic face is given arms in clay, as the rig tells only felt from the rest. Not
   yet: repainting a waist-up puppet's face or mouths in Edit, and a photo painted waist up
-  (paint it, then give it arms). A waist-up puppet talks and blinks at rest until G2.
-- **G2 ◻️ — the driver.** `jb_puppet.js` (and its byte-identical frontend copy) plays a `gestures` track: an in-between in, a hold, and
-  a way back to rest on 2s. The recipes and the presenter box take the taller figure.
-- **G3 ◻️ — the script.** Bracket tags in `video_assets` narration and **Say something**, word
-  times from Parakeet, `gestures` in the manifest, and Jerv's tool text teaching the tags.
+  (paint it, then give it arms).
+- **G2 🟡 — the driver.** Built: `jb_puppet.js` (and its byte-identical frontend copy) reads
+  each line's `gestures` (`[[start, name]]`, from the line's start) and swaps the poses on 2s,
+  as the mouths are: the in-between for two frames in, the pose held until the next gesture or
+  about 2.5 s, the in-between for two frames out (none when the next gesture follows at once),
+  then rest. An arm starts 0.2 s before its word, so it lands on the stress. A pose shows with
+  its hole; a gesture the rig has no pose for is skipped, and one with no in-between swaps
+  straight. The puppet recipe already stands the figure on the stage's bottom edge; the
+  presenter box puts a waist-up puppet on the frame's bottom edge in either corner's side.
+- **G3 🟡 — the script.** Built (`video/gesture_tags.py`): `[wave]`, `[explain]`, `[point]`,
+  `[shrug]` and `[together]` before a word, in `video_assets` narration and **Say something**.
+  `narration.synthesize` takes them out before the line is spoken or lip-read and times each to
+  its word's start from Parakeet's word times (only for a line with tags), falling back to how
+  far into the letters the word falls when Parakeet is away or misheard it. Each line keeps
+  `gestures: [{start, gesture}]` in the manifest beside `mouth`, and `spoken_lines` carries them
+  to the page. Jerv's `video_assets` text teaches the tags (v8), and the puppets list names a
+  waist-up puppet's gestures. Verified on the box once it is updated.
 
 ## 5. Risks
 

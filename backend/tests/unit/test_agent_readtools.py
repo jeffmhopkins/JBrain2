@@ -1764,10 +1764,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # narration over a minute speaks in the background, and stop_narration drops it.
         # v6: more_audio, songs that follow the soundtrack, crossfaded in turn. v7: voice_of, a
         # puppet whose voice speaks the lines, so a presenter never mouths another voice.
+        # v8: [wave]-style tags in a line script a waist-up puppet's arms.
         "video_assets.tool": (
             "video_assets",
-            7,
-            "73b511f9e0e8f1e764f94aeb8cf07214e8cdaf15ce828aa44d1be64d3027243e",
+            8,
+            "986b9860ea0c937b86f5042453062e6010d19a0966cb084cf97169dac1487a14",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render

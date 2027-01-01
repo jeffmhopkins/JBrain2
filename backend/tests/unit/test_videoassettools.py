@@ -833,6 +833,15 @@ async def test_a_line_keeps_its_puppet_mouth_cues(env: _Env) -> None:
     assert "mouth" not in second
 
 
+async def test_a_line_keeps_the_arm_gestures_its_tags_scripted(env: _Env) -> None:
+    await env.call(narration=["[wave] Tom here.", "No arms."])
+    assert sorted(p["text"] for p in env.spoken) == ["No arms.", "Tom here."]
+    first, second = env.manifest()["narration"]
+    assert first["text"] == "Tom here." and "gestures" not in second
+    assert first["gestures"] == [{"start": 0.0, "gesture": "wave"}]
+    assert "gestures wave at 0.0 s" in str(await env.call())
+
+
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:
     out = await env.call(narration="Hello there.")
     (line,) = env.manifest()["narration"]
@@ -1172,6 +1181,12 @@ async def test_a_long_narration_is_refused_up_front_without_a_speech_service(env
     over = await env.call(narration=["x" * 1001] * 2)
     assert over == (
         "A narration line is over 1000 characters. The video can still be made without narration."
+    )
+    # Counted as spoken, tags out: a tags-only line is empty, and tags never push one over.
+    empty = await env.call(narration=["x" * 1000, "[wave] [shrug]"] * 2)
+    assert empty == "A narration line is empty. The video can still be made without narration."
+    assert vat.predicted_speech_s(["[wave] " + "x" * 16], None) == vat.predicted_speech_s(
+        ["x" * 16], None
     )
 
 

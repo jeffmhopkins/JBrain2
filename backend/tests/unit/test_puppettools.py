@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from jbrain.agent import puppettools as pt
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.puppettools import OPTIONAL_PUPPET_TOOLS, build_puppet_handlers
 from jbrain.db.session import SessionContext
@@ -429,3 +430,14 @@ async def test_a_painted_puppet_is_not_redrawn_as_a_drawing() -> None:
     )
     out = await tools["generate_puppet"]({"words": "greener", "start_from": key}, _ctx())
     assert "painted" in out and "Nothing was drawn." in out and router.calls == []
+
+
+def test_a_waist_up_puppet_is_listed_with_the_gestures_its_lines_can_script() -> None:
+    scout = puppets.builtins()["scout"]
+    arms = '<g id="figure"></g><image id="pose-wave"/><image id="pose-wave-mid"/>'
+    arms += '<image id="pose-point"/>'
+    body = replace(scout, rig=scout.rig.replace('<g id="head"', arms + '<g id="head"', 1))
+    assert pt._line(body, kind="kept").endswith(", waist-up, gestures [point] [wave])")
+    bare = replace(scout, rig=scout.rig.replace('<g id="head"', '<g id="figure"></g><g id="head"'))
+    assert "gestures none yet" in pt._line(bare, kind="kept")
+    assert "waist-up" not in pt._line(scout, kind="built in")

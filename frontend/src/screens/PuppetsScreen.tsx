@@ -930,7 +930,9 @@ export function PuppetsScreen() {
           type="text"
           value={line}
           maxLength={SAY_MAX}
-          placeholder="Say something…"
+          placeholder={
+            bodyShown ? "Say something, [wave] before a word to wave…" : "Say something…"
+          }
           aria-label="Say something"
           onChange={(e) => setLine(e.target.value)}
         />
@@ -1341,7 +1343,8 @@ export function PuppetsScreen() {
               <div className="pup-card-row">
                 {bodyShown ? (
                   <span className="pup-hint">
-                    Painted from the waist up, with its arm gestures. Its face and mouths can't be
+                    Painted from the waist up. Put [wave], [explain], [point], [shrug] or [together]
+                    before a word it says, and its arms move there. Its face and mouths can't be
                     repainted here yet; make a new one to change them.
                   </span>
                 ) : (

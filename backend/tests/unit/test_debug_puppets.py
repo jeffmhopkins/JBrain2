@@ -247,7 +247,7 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
                 {"start": 0.2, "end": 0.4, "value": "C"},
                 {"start": 0.4, "end": 0.5, "value": "X"},
             ]
-            return _wav(), 0.5, cues
+            return _wav(), 0.5, cues, None
 
         return say
 
@@ -262,7 +262,15 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
     assert heard == ["hello there"] and out["shapes"] == {"X": 2, "C": 1}
     assert out["duration_s"] == 0.5 and out["levels"] is not None
     # Every field named: one that carried the audio would fail here.
-    assert set(out) == {"voice", "duration_s", "cues", "shapes", "painted_mouths", "levels"}
+    assert set(out) == {
+        "voice",
+        "duration_s",
+        "cues",
+        "gestures",
+        "shapes",
+        "painted_mouths",
+        "levels",
+    }
     assert out["painted_mouths"] == []
     painted = replace(
         puppets.builtins()["tom"],
@@ -286,6 +294,12 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
             "x", debug_puppets.SayProbeBody(text="   "), request, settings, PRINCIPAL
         )
     assert blank.value.status_code == 422
+    # Gesture tags alone have nothing to say either, and nothing is spoken for them.
+    with pytest.raises(HTTPException) as tags_only:
+        await debug_puppets.say_probe(
+            "x", debug_puppets.SayProbeBody(text="[wave] [shrug]"), request, settings, PRINCIPAL
+        )
+    assert tags_only.value.status_code == 422 and "[wave]" not in " ".join(heard)
     monkeypatch.undo()
     monkeypatch.setattr(debug_puppets, "_owner_store", owner)
     monkeypatch.setattr(debug_puppets, "speaker_for", speaker)
