@@ -363,7 +363,7 @@ const homeSpotNear = (b) => {
  * hazard. */
 const lookAhead = (b, to) => {
   const pos = b.location;
-  const y = Math.floor(pos.y);
+  const y = R.feetY(pos.y);
   const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
   const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
   const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
@@ -377,7 +377,10 @@ const lookAhead = (b, to) => {
  * a hop's last try, where the alternative is standing stuck at the bottom of a pit (the
  * box, 2027-01-01: a new body spent its first day in a stone hollow by its spawn). */
 const climbBlocked = (b, loc, hand = false) => {
-  const id = b.dimension.getBlock(loc)?.typeId;
+  const block = b.dimension.getBlock(loc);
+  const id = block?.typeId;
+  // Its own water too: a swamp's roots often stand in it, and dug they leave a source.
+  if (block?.isWaterlogged) return "it holds water";
   const near = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: loc.x + dx, y: loc.y + dy, z: loc.z + dz }));
   // A waterlogged block (a slab, a fence, a leaf) holds water under its own name.
   const around = near.map((n) => (n?.isWaterlogged ? "minecraft:water" : n?.typeId));
@@ -612,7 +615,7 @@ const mineTask = (b, tick, kind, planOf) => {
   // The block the bot stands on, which over an edge needn't be the one under its middle:
   // the stair is planned from that column, and the bot steps to its middle first.
   const p = b.location;
-  const y = Math.floor(p.y + 0.01);
+  const y = R.feetY(p.y);
   const cols = [[0, 0], [-R.SWEEP_SIDE, 0], [R.SWEEP_SIDE, 0], [0, -R.SWEEP_SIDE], [0, R.SWEEP_SIDE], [-R.SWEEP_SIDE, -R.SWEEP_SIDE], [R.SWEEP_SIDE, -R.SWEEP_SIDE], [-R.SWEEP_SIDE, R.SWEEP_SIDE], [R.SWEEP_SIDE, R.SWEEP_SIDE]]
     .map(([dx, dz]) => ({ x: Math.floor(p.x + dx), y, z: Math.floor(p.z + dz) }));
   const origin = cols.find((c) => {
@@ -959,7 +962,7 @@ const holeUpTask = (b, tick) => {
   }
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const p = b.location;
-  const feet = { x: Math.floor(p.x), y: Math.floor(p.y + 0.01), z: Math.floor(p.z) };
+  const feet = { x: Math.floor(p.x), y: R.feetY(p.y), z: Math.floor(p.z) };
   const same = (a, c) => a.x === c.x && a.y === c.y && a.z === c.z;
   let plan;
   let phase;
@@ -998,7 +1001,7 @@ const holeUpTask = (b, tick) => {
   // routine goes back to the bed rather than send this again to fail the same way.
   const unstarted = (b) => {
     if (s.phase !== "dig" && s.phase !== "sink") return;
-    if (Math.floor(b.location.y + 0.01) > plan.cover.y) hole = undefined;
+    if (R.feetY(b.location.y) > plan.cover.y) hole = undefined;
   };
   const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
   const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
@@ -2436,7 +2439,7 @@ const sealedIn = (b) => {
   if (!hole || hole.dim !== b.dimension.id) return false;
   const p = b.location;
   const { bottom, cover } = hole.plan;
-  return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && Math.floor(p.y + 0.01) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
+  return Math.floor(p.x) === bottom.x && Math.floor(p.z) === bottom.z && R.feetY(p.y) === bottom.y && !R.passable(b.dimension.getBlock(cover)?.typeId);
 };
 
 /** Rock just over the bot's head (a mine, a cave, its hole): the few blocks above it,
@@ -2444,7 +2447,7 @@ const sealedIn = (b) => {
 const underground = (b) => {
   try {
     const p = b.location;
-    const head = Math.floor(p.y + 0.01) + 2;
+    const head = R.feetY(p.y) + 2;
     for (let dy = 0; dy < R.ROCK_ABOVE; dy++) {
       const id = b.dimension.getBlock({ x: Math.floor(p.x), y: head + dy, z: Math.floor(p.z) })?.typeId;
       if (R.isRock(id)) return true;
@@ -2851,7 +2854,7 @@ const FOOTED = new Set(["go_to", "collect", "strip_mine", "mine_to", "hole_up", 
 const perch = (b) => {
   if (b.isOnGround === false) return null;
   const p = b.location;
-  const y = Math.floor(p.y + 0.01);
+  const y = R.feetY(p.y);
   const held = (x, z) => {
     try {
       const d = b.dimension;

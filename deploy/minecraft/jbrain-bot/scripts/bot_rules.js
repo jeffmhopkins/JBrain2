@@ -560,9 +560,15 @@ export const isWet = (id) => WET.test(bare(id ?? ""));
  * along the heading's larger axis, and the blocks to clear in order (the headroom over
  * the bot, then the column's two above its foot block). Null when that column's foot
  * block is open, so there is no face to step onto. `idAt(x, y, z)` reads a block. */
+/** The level of the block the bot's feet are in. On mud, soul sand or farmland they are a
+ * little under the block's top, in the block it stands on: trial 55 (2027-01-01, a
+ * mangrove swamp) read every mud block ahead as a step up, and each leg out stuck a few
+ * blocks on. A slab or a bed (half high) is still the block its feet are in. */
+export const feetY = (y) => Math.floor(y + 0.25);
+
 export const climbPlan = (pos, to, idAt) => {
   const x = Math.floor(pos.x);
-  const y = Math.floor(pos.y);
+  const y = feetY(pos.y);
   const z = Math.floor(pos.z);
   const dx = to.x - pos.x;
   const dz = to.z - pos.z;
@@ -589,7 +595,7 @@ export const climbPlan = (pos, to, idAt) => {
  * bot stands on anything but leaves, or the fall would be longer. A drop ahead off a
  * canopy is otherwise a dead end: every way off it is a fall. */
 export const descendPlan = (pos, idAt) => {
-  const y = Math.floor(pos.y);
+  const y = feetY(pos.y);
   // Every column the body overlaps, half a body to each side: the one holding it up is
   // dug, and a hazard under any of them, where it may land, rules the drop out.
   const cols = [];
@@ -655,6 +661,9 @@ export const NATURAL = new Set([
   "dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay",
   "stone", "granite", "diorite", "andesite", "deepslate", "tuff", "calcite", "sandstone", "red_sandstone",
   "netherrack",
+  // A mangrove swamp's ground: trial 55 (2027-01-01, a new world) was walled in by roots
+  // over mud on every leg out, and couldn't dig its way up any of them.
+  "mud", "muddy_mangrove_roots", "mangrove_roots", "moss_block", "rooted_dirt", "mycelium",
   ...ORE_IDS,
 ]);
 
@@ -876,7 +885,7 @@ export const holeDaylight = (t) => t >= HOLE_OUT_TICKS && t < 11000;
 export const holePlan = (start, idAt, { slope = true } = {}) => {
   const x = Math.floor(start.x);
   const z = Math.floor(start.z);
-  const g = Math.floor(start.y + 0.01) - 1;
+  const g = feetY(start.y) - 1;
   const at = (dx, y, dz) => ({ x: x + dx, y, z: z + dz });
   const solid = (l) => !passable(idAt(l)) && !isHazard(idAt(l));
   const open = (l) => passable(idAt(l)) && !WATER.test(bare(idAt(l)));
@@ -1145,7 +1154,7 @@ export const lookArgs = (raw) => {
  * nearest compass axis it faces, `behind` back, `side` to each side. */
 export const lookBox = (pos, dir, a) => {
   const fx = Math.floor(pos.x);
-  const fy = Math.floor(pos.y);
+  const fy = feetY(pos.y);
   const fz = Math.floor(pos.z);
   const alongX = Math.abs(dir.x) >= Math.abs(dir.z);
   const sign = (alongX ? dir.x : dir.z) >= 0 ? 1 : -1;
@@ -1200,9 +1209,10 @@ export const viewParts = (text, max = VIEW_PART_MAX) => {
 const toolFor = (id) => {
   if (LOGS.includes(id)) return { kind: "axe", tier: 0 };
   if (LEAVES.test(id)) return { kind: "hoe", tier: 0 };
-  if (["dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay"].includes(id)) {
+  if (["dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay", "mud", "muddy_mangrove_roots", "moss_block", "rooted_dirt", "mycelium"].includes(id)) {
     return { kind: "shovel", tier: 0 };
   }
+  if (id === "mangrove_roots") return { kind: "axe", tier: 0 };
   if (/(^|_)(iron|copper|lapis)_ore$/.test(id)) return { kind: "pickaxe", tier: 2 };
   if (/(^|_)(gold|diamond|redstone|emerald)_ore$/.test(id) && id !== "nether_gold_ore") return { kind: "pickaxe", tier: 3 };
   return { kind: "pickaxe", tier: 1 };
@@ -1746,7 +1756,7 @@ export const facing = (view) => {
 /** The blocks to place into, best first: ahead of the bot and then its right, left and
  * behind, or one given spot next to it. */
 export const placeSpot = (pos, view, at) => {
-  const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
+  const here = { x: Math.floor(pos.x), y: feetY(pos.y), z: Math.floor(pos.z) };
   if (at === "ahead") {
     const i = CARDINAL.indexOf(facing(view));
     const spots = [0, 1, 3, 2].map((k) => {
