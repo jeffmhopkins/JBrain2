@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:36:58 +0000
-Subject: [PATCH] feat(qwen4): stop reserving per-session state a session may
- never use
+Subject: [PATCH 02/13] feat(qwen4): stop reserving per-session state a session
+ may never use
 
 Pooled indexer keys become demand-mapped (one row per compress_ratio
 tokens), backed with the K/V's margin in EnsureKv and mapped ahead with it.
@@ -14,26 +14,26 @@ Only a model that opted in (--shared-state-tokens) charges images; without
 it, or under the automatic shared fit, they charge nothing, as before. An
 image larger than the whole cap is refused as permanent, not retryable.
 ---
- src/families/qwen/qwen4exp_engine/engine.hpp       |   5 +
- .../qwen/qwen4exp_engine/engine_encode.cpp         |   5 +-
- .../qwen/qwen4exp_engine/rocm/executor.cpp         |  40 +++++---
- src/families/qwen/qwen4exp_engine/runner.cpp       |   8 ++
- src/families/qwen/vision/CMakeLists.txt            |   1 +
- src/families/qwen/vision/device_input.hip          |  13 ++-
- src/families/qwen/vision/device_input.hpp          |   2 +
- src/families/qwen/vision/encoder.hip               |  29 +++++-
- src/families/qwen/vision/encoder.hpp               |   4 +
- src/runtime/mem/account.cpp                        |  50 ++++++++++
- src/runtime/mem/account.hpp                        |  38 ++++++++
- src/runtime/mem/ledger.hpp                         |  12 +++
- src/serving/text/component_text_cache.hpp          |   4 +-
- src/serving/text/scheduler/cpp/scheduler_host.cpp  |  11 +++
- src/serving/text/text_model_runner.cpp             |  31 ++++++
- tests/runtime/mem/shared_cap_test.cpp              | 106 +++++++++++++++++++++
+ src/families/qwen/qwen4exp_engine/engine.hpp  |   5 +
+ .../qwen/qwen4exp_engine/engine_encode.cpp    |   5 +-
+ .../qwen/qwen4exp_engine/rocm/executor.cpp    |  40 +++++--
+ src/families/qwen/qwen4exp_engine/runner.cpp  |   8 ++
+ src/families/qwen/vision/CMakeLists.txt       |   1 +
+ src/families/qwen/vision/device_input.hip     |  13 ++-
+ src/families/qwen/vision/device_input.hpp     |   2 +
+ src/families/qwen/vision/encoder.hip          |  29 ++++-
+ src/families/qwen/vision/encoder.hpp          |   4 +
+ src/runtime/mem/account.cpp                   |  50 +++++++++
+ src/runtime/mem/account.hpp                   |  38 +++++++
+ src/runtime/mem/ledger.hpp                    |  12 ++
+ src/serving/text/component_text_cache.hpp     |   4 +-
+ .../text/scheduler/cpp/scheduler_host.cpp     |  11 ++
+ src/serving/text/text_model_runner.cpp        |  31 +++++
+ tests/runtime/mem/shared_cap_test.cpp         | 106 ++++++++++++++++++
  16 files changed, 340 insertions(+), 19 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 94324c6c9..c596fb624 100644
+index 6b0ac17f..8c68bbb9 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -250,6 +250,10 @@ public:
@@ -47,7 +47,7 @@ index 94324c6c9..c596fb624 100644
    /// Caps wide copy verification (Executor::LimitCopyRows); call before any
    /// session is created.
    void LimitCopyRows(std::uint32_t rows) noexcept;
-@@ -315,6 +319,7 @@ private:
+@@ -316,6 +320,7 @@ private:
    std::unique_ptr<rocm::DeviceModel> device_;
    std::unique_ptr<rocm::Executor> executor_;
    std::shared_ptr<qwen::vision::Encoder> vision_;
@@ -56,7 +56,7 @@ index 94324c6c9..c596fb624 100644
    // A mixed pass must never train its first lane's timing history.
    MtpBatchController mixed_policy_;
 diff --git a/src/families/qwen/qwen4exp_engine/engine_encode.cpp b/src/families/qwen/qwen4exp_engine/engine_encode.cpp
-index 3f49e2db4..39842eadd 100644
+index 3f49e2db..39842ead 100644
 --- a/src/families/qwen/qwen4exp_engine/engine_encode.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine_encode.cpp
 @@ -63,7 +63,10 @@ bool Model::CanPack() const {
@@ -72,10 +72,10 @@ index 3f49e2db4..39842eadd 100644
                                         3 * sizeof(std::int32_t)) +
                     64
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 7573831da..515d615e0 100644
+index 446d6080..99e1a989 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -1479,11 +1479,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1485,11 +1485,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    s->index_capacity_ = IndexerCapacity(c, options_.max_batch, max_context);
    s->linear_.resize(c.num_layers);
    s->attention_.resize(c.num_layers);
@@ -91,7 +91,7 @@ index 7573831da..515d615e0 100644
    const SessionStateLayout layout = DeclareSessionState(mode, max_context);
    if (layout.frontier_bytes) {
      if (!Check(s->frontier_storage_.Allocate(
-@@ -2000,15 +1999,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
+@@ -2006,15 +2005,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
      }
      return true;
    };
@@ -124,7 +124,7 @@ index 7573831da..515d615e0 100644
  }
  
  void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
-@@ -2017,6 +2027,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
+@@ -2023,6 +2033,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
      region->MapAhead(trunk_end + kKvAheadRows);
    for (const auto& region : session.mtp_kv_regions_)
      region->MapAhead(mtp_end + kKvAheadRows);
@@ -137,7 +137,7 @@ index 7573831da..515d615e0 100644
  }
  
  bool Executor::UnshareKv(Session& session, bool draft, std::uint32_t first,
-@@ -2059,7 +2075,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -2065,7 +2081,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      ids.k = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.v = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.index_k = state.Fixed(index_bytes);
@@ -147,7 +147,7 @@ index 7573831da..515d615e0 100644
    };
    layout.layers.resize(c.num_layers);
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 0cee3265a..39efcbcd0 100644
+index 0cee3265..39efcbcd 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -35,6 +35,7 @@
@@ -180,7 +180,7 @@ index 0cee3265a..39efcbcd0 100644
      const std::uint64_t demand =
          shared_state_tokens != 0
 diff --git a/src/families/qwen/vision/CMakeLists.txt b/src/families/qwen/vision/CMakeLists.txt
-index 9dd9269a2..a7f48a2ab 100644
+index 9dd9269a..a7f48a2a 100644
 --- a/src/families/qwen/vision/CMakeLists.txt
 +++ b/src/families/qwen/vision/CMakeLists.txt
 @@ -8,6 +8,7 @@ add_library(gufo_qwen_vision STATIC
@@ -192,7 +192,7 @@ index 9dd9269a2..a7f48a2ab 100644
    gufo_qwen_text
    gufo_qwen_control_tokens)
 diff --git a/src/families/qwen/vision/device_input.hip b/src/families/qwen/vision/device_input.hip
-index 5bf420dc9..9db41a44e 100644
+index 5bf420dc..9db41a44 100644
 --- a/src/families/qwen/vision/device_input.hip
 +++ b/src/families/qwen/vision/device_input.hip
 @@ -71,13 +71,22 @@ void DeviceInput::RestoreLayout(const RopeLayout& layout, hipStream_t stream) {
@@ -221,7 +221,7 @@ index 5bf420dc9..9db41a44e 100644
    }
    std::vector<std::array<std::int32_t, 3>> positions(length);
 diff --git a/src/families/qwen/vision/device_input.hpp b/src/families/qwen/vision/device_input.hpp
-index d5084f3d6..98ea58634 100644
+index d5084f3d..98ea5863 100644
 --- a/src/families/qwen/vision/device_input.hpp
 +++ b/src/families/qwen/vision/device_input.hpp
 @@ -64,6 +64,8 @@ private:
@@ -234,7 +234,7 @@ index d5084f3d6..98ea58634 100644
  };
  
 diff --git a/src/families/qwen/vision/encoder.hip b/src/families/qwen/vision/encoder.hip
-index d33ec1078..2a999e0ad 100644
+index d33ec107..2a999e0a 100644
 --- a/src/families/qwen/vision/encoder.hip
 +++ b/src/families/qwen/vision/encoder.hip
 @@ -567,6 +567,28 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
@@ -284,7 +284,7 @@ index d33ec1078..2a999e0ad 100644
                            {item.rows.first / 4, embedding->rows_, merged_total},
                            embedding->data_, embedding->width_, kMergeHidden,
 diff --git a/src/families/qwen/vision/encoder.hpp b/src/families/qwen/vision/encoder.hpp
-index 95362bf74..13602fdad 100644
+index 95362bf7..13602fda 100644
 --- a/src/families/qwen/vision/encoder.hpp
 +++ b/src/families/qwen/vision/encoder.hpp
 @@ -10,6 +10,7 @@
@@ -306,7 +306,7 @@ index 95362bf74..13602fdad 100644
  
    using Observer =
 diff --git a/src/runtime/mem/account.cpp b/src/runtime/mem/account.cpp
-index 1b3d9b18d..c8292fae4 100644
+index 1b3d9b18..c8292fae 100644
 --- a/src/runtime/mem/account.cpp
 +++ b/src/runtime/mem/account.cpp
 @@ -2,6 +2,9 @@
@@ -372,7 +372,7 @@ index 1b3d9b18d..c8292fae4 100644
 +
  }  // namespace gufo::mem
 diff --git a/src/runtime/mem/account.hpp b/src/runtime/mem/account.hpp
-index ff125a198..2f599a985 100644
+index ff125a19..2f599a98 100644
 --- a/src/runtime/mem/account.hpp
 +++ b/src/runtime/mem/account.hpp
 @@ -4,6 +4,7 @@
@@ -428,7 +428,7 @@ index ff125a198..2f599a985 100644
  
  #endif  // GUFO_MEM_ACCOUNT_HPP_
 diff --git a/src/runtime/mem/ledger.hpp b/src/runtime/mem/ledger.hpp
-index cdefdfffd..b78de5566 100644
+index cdefdfff..b78de556 100644
 --- a/src/runtime/mem/ledger.hpp
 +++ b/src/runtime/mem/ledger.hpp
 @@ -102,6 +102,17 @@ public:
@@ -458,7 +458,7 @@ index cdefdfffd..b78de5566 100644
  
  /// Borrowable state a host can back from `available` memory above `floor`.
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 7846fd72e..f7ee6081e 100644
+index 7846fd72..f7ee6081 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
 @@ -221,7 +221,9 @@ public:
@@ -473,7 +473,7 @@ index 7846fd72e..f7ee6081e 100644
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/scheduler/cpp/scheduler_host.cpp b/src/serving/text/scheduler/cpp/scheduler_host.cpp
-index f38811db9..e7b171cbf 100644
+index f38811db..e7b171cb 100644
 --- a/src/serving/text/scheduler/cpp/scheduler_host.cpp
 +++ b/src/serving/text/scheduler/cpp/scheduler_host.cpp
 @@ -13,6 +13,7 @@
@@ -502,7 +502,7 @@ index f38811db9..e7b171cbf 100644
      failure = std::current_exception();
      return GUFO_SCHEDULER_FAILED;
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index 30607d705..1a6a925b4 100644
+index 30607d70..1a6a925b 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
 @@ -368,6 +368,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
@@ -558,7 +558,7 @@ index 30607d705..1a6a925b4 100644
    // older prompt snapshot. Decode/prefill work never holds this mutex.
    std::timed_mutex admission_mutex;
 diff --git a/tests/runtime/mem/shared_cap_test.cpp b/tests/runtime/mem/shared_cap_test.cpp
-index 09e47e7ec..64459bb5c 100644
+index 09e47e7e..64459bb5 100644
 --- a/tests/runtime/mem/shared_cap_test.cpp
 +++ b/tests/runtime/mem/shared_cap_test.cpp
 @@ -3,6 +3,9 @@
@@ -688,6 +688,3 @@ index 09e47e7ec..64459bb5c 100644
    std::puts("shared_cap_test: ok");
    return 0;
  }
--- 
-2.43.0
-

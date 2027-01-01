@@ -185,9 +185,6 @@ async def test_on_boot_reconcile_carries_every_override_kind_through(tmp_path: P
         async def llm_local_gufo_model(self, _ctx: object) -> str:
             return Q4
 
-        async def llm_local_gufo_build(self, _ctx: object) -> str:
-            return "current"
-
         async def llm_local_engine_effective(self, _ctx: object) -> str:
             return "gufo"
 

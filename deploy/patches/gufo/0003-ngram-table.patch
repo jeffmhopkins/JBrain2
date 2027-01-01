@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:37:32 +0000
-Subject: [PATCH] feat(qwen4): --ngram-table takes the n-gram table from
+Subject: [PATCH 03/13] feat(qwen4): --ngram-table takes the n-gram table from
  another GGUF
 
 The trunk still binds and checks its own table; the named file's
@@ -10,22 +10,22 @@ replaces it and is read from that file by descriptor and offset. serve, bench
 and prompt take it, and the disk-cache identity folds in the table's, so
 entries made with one table never restore under another.
 ---
- src/families/qwen/qwen4exp_engine/drivers.cpp      |  11 +-
- src/families/qwen/qwen4exp_engine/engine.cpp       |   8 +-
- src/families/qwen/qwen4exp_engine/engine.hpp       |   4 +
- src/families/qwen/qwen4exp_engine/runner.cpp       |  31 ++++-
- .../qwen/qwen4exp_engine/weight_source.cpp         |  48 ++++++--
- .../qwen/qwen4exp_engine/weight_source.hpp         |  12 +-
- src/families/qwen/qwen4exp_model/weights.cpp       |  37 ++++--
- src/families/qwen/qwen4exp_model/weights.hpp       |   7 ++
- src/models/qwen4_35b_a3b/extension.json            |  13 ++
- tests/families/qwen/qwen4exp/CMakeLists.txt        |   8 ++
- .../qwen/qwen4exp/ngram_table_option_test.cpp      | 136 +++++++++++++++++++++
+ src/families/qwen/qwen4exp_engine/drivers.cpp |  11 +-
+ src/families/qwen/qwen4exp_engine/engine.cpp  |   8 +-
+ src/families/qwen/qwen4exp_engine/engine.hpp  |   4 +
+ src/families/qwen/qwen4exp_engine/runner.cpp  |  31 +++-
+ .../qwen/qwen4exp_engine/weight_source.cpp    |  48 ++++++-
+ .../qwen/qwen4exp_engine/weight_source.hpp    |  12 +-
+ src/families/qwen/qwen4exp_model/weights.cpp  |  37 +++--
+ src/families/qwen/qwen4exp_model/weights.hpp  |   7 +
+ src/models/qwen4_35b_a3b/extension.json       |  13 ++
+ tests/families/qwen/qwen4exp/CMakeLists.txt   |   8 ++
+ .../qwen/qwen4exp/ngram_table_option_test.cpp | 136 ++++++++++++++++++
  11 files changed, 290 insertions(+), 25 deletions(-)
  create mode 100644 tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
-index eb167e520..8b67bc554 100644
+index eb167e52..8b67bc55 100644
 --- a/src/families/qwen/qwen4exp_engine/drivers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/drivers.cpp
 @@ -23,6 +23,7 @@
@@ -68,7 +68,7 @@ index eb167e520..8b67bc554 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index b370631f7..b05590deb 100644
+index 5ff4162d..f60c976d 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -164,12 +164,18 @@ std::shared_ptr<Model> Model::Load(
@@ -92,7 +92,7 @@ index b370631f7..b05590deb 100644
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index c596fb624..7c69ceec6 100644
+index 8c68bbb9..1f0aeb09 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -111,6 +111,10 @@ struct ModelOptions {
@@ -107,7 +107,7 @@ index c596fb624..7c69ceec6 100644
  
  class Session;
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 39efcbcd0..087e6d406 100644
+index 39efcbcd..087e6d40 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -1129,6 +1129,13 @@ namespace {
@@ -171,7 +171,7 @@ index 39efcbcd0..087e6d406 100644
          if (fingerprint_error)
            *fingerprint_error = std::string(traits.display_name()) +
 diff --git a/src/families/qwen/qwen4exp_engine/weight_source.cpp b/src/families/qwen/qwen4exp_engine/weight_source.cpp
-index cf5595b37..9b4af48f6 100644
+index cf5595b3..9b4af48f 100644
 --- a/src/families/qwen/qwen4exp_engine/weight_source.cpp
 +++ b/src/families/qwen/qwen4exp_engine/weight_source.cpp
 @@ -19,10 +19,11 @@ namespace {
@@ -272,7 +272,7 @@ index cf5595b37..9b4af48f6 100644
  
  }  // namespace gufo::ext::qwen::qwen4exp
 diff --git a/src/families/qwen/qwen4exp_engine/weight_source.hpp b/src/families/qwen/qwen4exp_engine/weight_source.hpp
-index dfa718ffa..72a993faf 100644
+index dfa718ff..72a993fa 100644
 --- a/src/families/qwen/qwen4exp_engine/weight_source.hpp
 +++ b/src/families/qwen/qwen4exp_engine/weight_source.hpp
 @@ -162,16 +162,24 @@ public:
@@ -303,7 +303,7 @@ index dfa718ffa..72a993faf 100644
  }  // namespace gufo::ext::qwen::qwen4exp
  
 diff --git a/src/families/qwen/qwen4exp_model/weights.cpp b/src/families/qwen/qwen4exp_model/weights.cpp
-index acdd2c4b3..c60ab141c 100644
+index acdd2c4b..c60ab141 100644
 --- a/src/families/qwen/qwen4exp_model/weights.cpp
 +++ b/src/families/qwen/qwen4exp_model/weights.cpp
 @@ -350,19 +350,11 @@ std::optional<ModelWeights> ModelWeights::Bind(const core::GgufReader& reader,
@@ -359,7 +359,7 @@ index acdd2c4b3..c60ab141c 100644
                                             const Config& trunk,
                                             std::string* error_msg) {
 diff --git a/src/families/qwen/qwen4exp_model/weights.hpp b/src/families/qwen/qwen4exp_model/weights.hpp
-index 0a7a3999c..61e169908 100644
+index 0a7a3999..61e16990 100644
 --- a/src/families/qwen/qwen4exp_model/weights.hpp
 +++ b/src/families/qwen/qwen4exp_model/weights.hpp
 @@ -164,6 +164,13 @@ struct ModelWeights {
@@ -377,7 +377,7 @@ index 0a7a3999c..61e169908 100644
  
  /// The MTP draft block from the `shared-*` sidecar: one attention layer with
 diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
-index 62b7b673b..4e78813b2 100644
+index 05c8cd61..b8c53ef7 100644
 --- a/src/models/qwen4_35b_a3b/extension.json
 +++ b/src/models/qwen4_35b_a3b/extension.json
 @@ -175,6 +175,19 @@
@@ -401,7 +401,7 @@ index 62b7b673b..4e78813b2 100644
    ],
    "targets": {
 diff --git a/tests/families/qwen/qwen4exp/CMakeLists.txt b/tests/families/qwen/qwen4exp/CMakeLists.txt
-index 701d1ef4b..ee798a468 100644
+index ab086e8d..a4514a2c 100644
 --- a/tests/families/qwen/qwen4exp/CMakeLists.txt
 +++ b/tests/families/qwen/qwen4exp/CMakeLists.txt
 @@ -33,6 +33,14 @@ set_tests_properties(qwen4exp.weight_source PROPERTIES
@@ -421,7 +421,7 @@ index 701d1ef4b..ee798a468 100644
  target_link_libraries(qwen4exp_mtp_format_reject_test PRIVATE gufo_qwen_qwen4exp_model)
 diff --git a/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp b/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 new file mode 100644
-index 000000000..da9044f5c
+index 00000000..da9044f5
 --- /dev/null
 +++ b/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 @@ -0,0 +1,136 @@
@@ -561,6 +561,3 @@ index 000000000..da9044f5c
 +  OpensBesideTheTrunk();
 +  return 0;
 +}
--- 
-2.43.0
-

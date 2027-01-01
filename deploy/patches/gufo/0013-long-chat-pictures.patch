@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 03:18:06 +0000
-Subject: [PATCH] perf(qwen4exp): keep a long conversation's pictures prepared
+Subject: [PATCH 12/13] perf(qwen4exp): keep a long conversation's pictures
+ prepared
 
 Every request prepares its whole prompt before it is queued: each picture of
 the conversation goes through the 128 MiB LRU of decoded, resized pixels, in
@@ -15,22 +16,22 @@ A hit still hashed the pixels into the prompt's identity, 0.35 s for those 60.
 The identity now takes each picture's SHA-256, computed once when it is
 resized, and its version is v2.
 ---
- docs/internal/cache.md                             |  5 ++-
- docs/internal/server.md                            | 16 ++++----
- src/families/qwen/qwen4exp_engine/runner.cpp       |  3 +-
- src/families/qwen/vision/image_cache.cpp           |  4 +-
- src/families/qwen/vision/image_cache.hpp           | 12 ++++--
- src/families/qwen/vision/prompt.cpp                | 44 ++++++++++++++--------
- src/families/qwen/vision/prompt.hpp                | 15 +++++++-
- src/models/qwen/tests/vision_cache_test.cpp        | 11 +++---
- .../families/qwen/qwen4exp/image_context_test.cpp  | 39 ++++++++++++++++++-
+ docs/internal/cache.md                        |  5 ++-
+ docs/internal/server.md                       | 16 ++++---
+ src/families/qwen/qwen4exp_engine/runner.cpp  |  3 +-
+ src/families/qwen/vision/image_cache.cpp      |  4 +-
+ src/families/qwen/vision/image_cache.hpp      | 12 +++--
+ src/families/qwen/vision/prompt.cpp           | 44 ++++++++++++-------
+ src/families/qwen/vision/prompt.hpp           | 15 ++++++-
+ src/models/qwen/tests/vision_cache_test.cpp   | 11 ++---
+ .../qwen/qwen4exp/image_context_test.cpp      | 39 +++++++++++++++-
  9 files changed, 110 insertions(+), 39 deletions(-)
 
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index e8903fc3e..ac7df4fa8 100644
+index 05ce2823..1aff13e3 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
-@@ -652,8 +652,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
+@@ -655,8 +655,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
  matters only for many or very long conversations.
  With the RAM cache off there is no allowance; see above.
  The RAM cache budget excludes weights, execution states, request token
@@ -43,10 +44,10 @@ index e8903fc3e..ac7df4fa8 100644
  server memory.
  
 diff --git a/docs/internal/server.md b/docs/internal/server.md
-index e1e9cbb8f..35f73560a 100644
+index cb317aba..e3226653 100644
 --- a/docs/internal/server.md
 +++ b/docs/internal/server.md
-@@ -192,17 +192,19 @@ warning, and will be removed at the next breaking release.
+@@ -195,17 +195,19 @@ warning, and will be removed at the next breaking release.
  Qwen image requests reuse decoded and resized RGB pixels using a fast lookup
  hash and exact encoded-byte comparison under the preprocessing version and
  whether the `low` dimension bound applies. `high`, `original`, and `auto` share
@@ -74,7 +75,7 @@ index e1e9cbb8f..35f73560a 100644
  pixel/encoded bytes, hits, misses and evictions.
  
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index e9417285a..133f15ab2 100644
+index e9417285..133f15ab 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -1096,7 +1096,8 @@ private:
@@ -88,7 +89,7 @@ index e9417285a..133f15ab2 100644
    hip::ResidentLoraFactors factors_;
    std::uint32_t max_context_;
 diff --git a/src/families/qwen/vision/image_cache.cpp b/src/families/qwen/vision/image_cache.cpp
-index 962c0733e..b319bde1a 100644
+index 962c0733..b319bde1 100644
 --- a/src/families/qwen/vision/image_cache.cpp
 +++ b/src/families/qwen/vision/image_cache.cpp
 @@ -8,7 +8,7 @@
@@ -110,7 +111,7 @@ index 962c0733e..b319bde1a 100644
    const auto pixels = image->pixels.capacity();
    if (pixels > capacity_bytes_ ||
 diff --git a/src/families/qwen/vision/image_cache.hpp b/src/families/qwen/vision/image_cache.hpp
-index 52f677218..67db27acb 100644
+index 52f67721..67db27ac 100644
 --- a/src/families/qwen/vision/image_cache.hpp
 +++ b/src/families/qwen/vision/image_cache.hpp
 @@ -10,12 +10,13 @@
@@ -159,7 +160,7 @@ index 52f677218..67db27acb 100644
  
    const std::size_t capacity_bytes_;
 diff --git a/src/families/qwen/vision/prompt.cpp b/src/families/qwen/vision/prompt.cpp
-index b32b9db08..d85b67177 100644
+index b32b9db0..d85b6717 100644
 --- a/src/families/qwen/vision/prompt.cpp
 +++ b/src/families/qwen/vision/prompt.cpp
 @@ -197,15 +197,14 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
@@ -249,7 +250,7 @@ index b32b9db08..d85b67177 100644
    if (!out.images.empty()) {
      const auto digest = identity.Finish();
 diff --git a/src/families/qwen/vision/prompt.hpp b/src/families/qwen/vision/prompt.hpp
-index f08e0fd36..ccb6bd415 100644
+index f08e0fd3..ccb6bd41 100644
 --- a/src/families/qwen/vision/prompt.hpp
 +++ b/src/families/qwen/vision/prompt.hpp
 @@ -41,6 +41,13 @@ struct RopeLayout {
@@ -289,7 +290,7 @@ index f08e0fd36..ccb6bd415 100644
    /// The encoder identity `cache_identity` starts with.
    std::string encoder_identity;
 diff --git a/src/models/qwen/tests/vision_cache_test.cpp b/src/models/qwen/tests/vision_cache_test.cpp
-index 24fc184fd..c5dd37c20 100644
+index 24fc184f..c5dd37c2 100644
 --- a/src/models/qwen/tests/vision_cache_test.cpp
 +++ b/src/models/qwen/tests/vision_cache_test.cpp
 @@ -163,12 +163,13 @@ void TestPromptIdentities() {
@@ -312,7 +313,7 @@ index 24fc184fd..c5dd37c20 100644
    assert(cold.images[0].pixels == warm.images[0].pixels);
    assert(warm.images[0].pixels->width == 320 &&
 diff --git a/tests/families/qwen/qwen4exp/image_context_test.cpp b/tests/families/qwen/qwen4exp/image_context_test.cpp
-index 5a9631192..0571649b2 100644
+index 5a963119..0571649b 100644
 --- a/tests/families/qwen/qwen4exp/image_context_test.cpp
 +++ b/tests/families/qwen/qwen4exp/image_context_test.cpp
 @@ -1,6 +1,7 @@
@@ -381,6 +382,3 @@ index 5a9631192..0571649b2 100644
    } catch (const std::exception& error) {
      std::cerr << "FAIL: " << error.what() << '\n';
      return 1;
--- 
-2.43.0
-

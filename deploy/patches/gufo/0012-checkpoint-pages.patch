@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 03:30:04 +0000
-Subject: [PATCH] fix(cache): fit q8 checkpoints to their backing, and keep the
- deepest one a full cache has
+Subject: [PATCH 11/13] fix(cache): fit q8 checkpoints to their backing, and
+ keep the deepest one a full cache has
 
 A q8 K/V chunk of 256 rows is 2.125 of the backing's 64 KiB pages, so each took
 three and a RAM cache held 29% less than its budget: 10 GiB refused a 563k-token
@@ -15,18 +15,18 @@ frees next to nothing. When the backing is short by more than one checkpoint hol
 alone, the deepest of them now stays, so a cancelled reply re-reads only the rows
 past it.
 ---
- .../qwen/qwen4exp_engine/continuation_layout.cpp   | 18 ++++++-
- src/runtime/cache/retention.cpp                    | 18 ++++++-
- src/runtime/cache/retention.hpp                    |  4 ++
- src/runtime/hip/component_cache_resources.cpp      |  3 ++
- src/serving/text/component_text_cache.cpp          | 26 +++++++++-
- .../qwen/qwen4exp/continuation_layout_test.cpp     | 26 ++++++++++
- tests/runtime/cache/retention_test.cpp             | 18 +++++++
- .../text/component_text_cache_assignment_test.cpp  | 56 ++++++++++++++++++++++
+ .../qwen4exp_engine/continuation_layout.cpp   | 18 +++++-
+ src/runtime/cache/retention.cpp               | 18 +++++-
+ src/runtime/cache/retention.hpp               |  4 ++
+ src/runtime/hip/component_cache_resources.cpp |  3 +
+ src/serving/text/component_text_cache.cpp     | 26 ++++++++-
+ .../qwen4exp/continuation_layout_test.cpp     | 26 +++++++++
+ tests/runtime/cache/retention_test.cpp        | 18 ++++++
+ .../component_text_cache_assignment_test.cpp  | 56 +++++++++++++++++++
  8 files changed, 166 insertions(+), 3 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
-index 064dba091..92a674dd9 100644
+index 064dba09..92a674dd 100644
 --- a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
 +++ b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
 @@ -138,7 +138,23 @@ std::vector<ContinuationBackingClass> ContinuationLayout::BackingPlan(
@@ -55,7 +55,7 @@ index 064dba091..92a674dd9 100644
    if (budget <= header)
      return {};
 diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
-index 97b6ee157..69c39fcc7 100644
+index 97b6ee15..69c39fcc 100644
 --- a/src/runtime/cache/retention.cpp
 +++ b/src/runtime/cache/retention.cpp
 @@ -573,7 +573,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
@@ -92,7 +92,7 @@ index 97b6ee157..69c39fcc7 100644
    // preserve_source protects byte admission while capture is incomplete. At
    // full-record publication, advance a redundant source before another
 diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
-index 93d3c1084..994e5da1f 100644
+index 93d3c108..994e5da1 100644
 --- a/src/runtime/cache/retention.hpp
 +++ b/src/runtime/cache/retention.hpp
 @@ -141,6 +141,10 @@ struct RetentionRequest {
@@ -107,7 +107,7 @@ index 93d3c1084..994e5da1f 100644
  // Caller serializes policy, index and history operations. Ledger and index
  // outlive this object; sink, if present, does too. Callbacks/sinks cannot
 diff --git a/src/runtime/hip/component_cache_resources.cpp b/src/runtime/hip/component_cache_resources.cpp
-index d745e1eb8..caea03e4f 100644
+index ef280b97..10567e15 100644
 --- a/src/runtime/hip/component_cache_resources.cpp
 +++ b/src/runtime/hip/component_cache_resources.cpp
 @@ -164,7 +164,10 @@ CreateHipComponentCacheResources(std::unique_ptr<cache::Adapter> adapter,
@@ -122,10 +122,10 @@ index d745e1eb8..caea03e4f 100644
        limited->charged = true;
      const bool lends = lendable != nullptr;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index c9805d284..f25d39b40 100644
+index 48058d80..f6f49c77 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
-@@ -3585,7 +3585,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3590,7 +3590,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
    auto positions =
        cache.resources->adapter->Positions(request.slot.Execution());
    const auto bytes = request.entry->history->NewPayloadBytes(positions);
@@ -134,7 +134,7 @@ index c9805d284..f25d39b40 100644
    // Logs why the capture was refused and returns the exception to throw.
    // `requested` is what `site` asked for: the payload for RAM, the metadata
    // or staged bytes for the disk-only path.
-@@ -3630,7 +3630,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3635,7 +3635,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
        throw;
      }
    }
@@ -167,7 +167,7 @@ index c9805d284..f25d39b40 100644
             ComponentTextCache::Impl::Reclaim::kFreed;
    };
 diff --git a/tests/families/qwen/qwen4exp/continuation_layout_test.cpp b/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
-index 6a4de4c7f..61fc4fe7e 100644
+index 6a4de4c7..61fc4fe7 100644
 --- a/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
 +++ b/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
 @@ -195,10 +195,36 @@ void CheckBacking(bool mtp, std::uint32_t context, std::uint32_t concurrency,
@@ -208,7 +208,7 @@ index 6a4de4c7f..61fc4fe7e 100644
      Check(true);
      for (const auto mtp : {false, true}) {
 diff --git a/tests/runtime/cache/retention_test.cpp b/tests/runtime/cache/retention_test.cpp
-index 469b31bcf..4b3057d3f 100644
+index 469b31bc..4b3057d3 100644
 --- a/tests/runtime/cache/retention_test.cpp
 +++ b/tests/runtime/cache/retention_test.cpp
 @@ -1800,6 +1800,23 @@ void CoveredOnlyKeepsEveryLastCopy() {
@@ -243,7 +243,7 @@ index 469b31bcf..4b3057d3f 100644
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
 diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
-index 319d9e0f3..3d2668187 100644
+index 319d9e0f..3d266818 100644
 --- a/tests/serving/text/component_text_cache_assignment_test.cpp
 +++ b/tests/serving/text/component_text_cache_assignment_test.cpp
 @@ -1182,6 +1182,62 @@ TEST_CASE("DeclinedDiskCaptureTakesOnlyCoveredCheckpoints") {
@@ -309,6 +309,3 @@ index 319d9e0f3..3d2668187 100644
  TEST_CASE("DeclinedRequestsLeaveRamCheckpointsAlone") {
    // A request with `keep_ram` false retains nothing in RAM, so however many
    // run, a conversation's checkpoint outlives them and serves the message
--- 
-2.43.0
-

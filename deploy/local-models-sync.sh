@@ -46,10 +46,10 @@ retire_kvslots() {
 # Remove every folder of Gufo's prompt cache whose model is not in the kept roster `$ids`. Gufo
 # keeps one disk-tier folder per served model in its cache volume (`<volume>/prompt/<id>`, up to
 # 32 GiB each), and nothing else reads or removes one whose model is gone, whether this run
-# removed it or an earlier one did. The next build (GUFO_ENGINE_PLAN G8, G9) keeps its own in
-# `<volume>/prompt-next/<id>`: those follow the same roster while the image holds that build
-# (deploy/local-engine.sh writes local-models/gufo-next.txt), and all go once it does not, so a
-# comparison that ends leaves no cache behind. Every folder goes through the weights prune
+# removed it or an earlier one did. A second, next build (GUFO_ENGINE_PLAN G8, G9) kept its own
+# in `<volume>/prompt-next/<id>`: those follow the same roster while local-models/gufo-next.txt
+# says an image holds that build, and all go once nothing does, so a comparison that ended
+# leaves no cache behind. Every folder goes through the weights prune
 # script and its guards, the keep set among them, in a throwaway container that mounts only that
 # volume and the script. Skipped when the volume does not exist, so it never creates one. Runs on
 # the no-change sync too, where `$ids` is the served roster. Best-effort: a cache only saves a

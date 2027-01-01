@@ -1136,7 +1136,6 @@ class FakeSettingsStore:
         # Mirrors the real store: every effective-engine read stamps the Gufo selection, which
         # is how a process that never wrote it (the worker) learns it.
         local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
-        local_catalog.set_gufo_build(await self.llm_local_gufo_build(ctx))
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
         local_catalog.set_cache_ram_selection(await self.llm_local_cache_ram(ctx))
         return selectable(self.values.get("llm_local_engine_effective"))
@@ -1174,17 +1173,6 @@ class FakeSettingsStore:
         self.values["llm_local_gufo_model"] = model.id
         local_catalog.set_gufo_selection(model.id)
         return model.id
-
-    async def llm_local_gufo_build(self, ctx: object) -> str:
-        from jbrain.llm.engine import parse_gufo_build
-
-        return parse_gufo_build(self.values.get("llm_local_gufo_build"))
-
-    async def set_llm_local_gufo_build(self, ctx: object, build: str) -> None:
-        from jbrain.llm import local_catalog
-
-        self.values["llm_local_gufo_build"] = build
-        local_catalog.set_gufo_build(build)
 
     async def llm_local_engine_model(self, ctx: object, engine: str) -> str:
         return await self.llm_local_gufo_model(ctx)

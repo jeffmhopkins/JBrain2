@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2027-01-01 (G9: upstream's main at `69aac66a` built beside the pinned Gufo as `gufo-next`, with the thirteen patches ported, for an on-box comparison, §G9; prior: G4: patch 0014's `cache_persist_prefix` puts only a chat persona's system turns and tools on the disk tier, §G4; prior: Qwen4 is the v3.5 build alone, §G7; prior: G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅ G9🟡
+> **Status:** In progress · **Last verified:** 2027-01-01 (G9: Gufo moved to upstream's main at `69aac66a` after an on-box comparison, about 7% faster decode with the same answers, §G9; prior: G4: patch 0014's `cache_persist_prefix` puts only a chat persona's system turns and tools on the disk tier, §G4; prior: Qwen4 is the v3.5 build alone, §G7; prior: G8: Gufo moved to upstream's main at `c887aed9` after an on-box comparison with the build before it; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8✅ G9✅
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -936,7 +936,7 @@ twelve patches ported. Going back is a revert of this change.
   only Gufo model (owner: "reduce engines and models all to our current"): G2's build, the Q8
   weights and both Flash-Next builds are retired (`GUFO_ONLY_ENGINE_PLAN.md` §1), so the table above is the history of the choice.
 
-### G9 — Upstream's main again, past v0.46.0, compared on the box 🟡 (built; box comparison owed)
+### G9 — Upstream's main again, past v0.46.0, compared on the box ✅ (2027-01-01)
 The owner asked on 2027-01-01 what upstream had done past our pin that was worth having, and then
 for it to be built. Upstream's main at `69aac66a` is 74 commits past `c887aed9` (v0.46.0 and a
 day). For Qwen4 on this box it brings:
@@ -954,31 +954,37 @@ day). For Qwen4 on this box it brings:
   fallback checkpoint (#2757); idle connections outlive the clients' own keep-alive (#2728); a
   disk restore logs its checkpoint id (#2699).
 
-Nothing upstream replaces one of our patches. Twelve of the thirteen apply with at most a
+Nothing upstream replaces one of our patches. Twelve of the thirteen applied with at most a
 three-way merge; upstream moved the acquire log line into `LogAcquireResult`, so 0010 and 0011
 pass their `sacrificial` and `keep_ram` fields to it. Upstream's docs now show the Q8 engram by a
 symlink, but it edits the table file in place, so 0003 stays. The same nixpkgs and ROCm 10.1 as the
 pin (`flake.lock` unchanged), so most of the second engine's closure is shared.
 
-It is built the way G8's was (PR 3048's image, switch and marker file, brought back): the image
-holds `gufo` at `PIN` and `gufo-next` at `deploy/patches/gufo-next/PIN`, and
-`POST /api/debug/llm/engine` `{"engine": "gufo", "build": "next"}` switches through the usual
-drain, load, smoke and rollback (`../runbooks/DEBUG_ACCESS.md`). While the image holds both, an
-update that rebuilds the engine compiles two, each under its own time limit, so it runs longer with
-the model down. The next build's disk tier (`prompt-next/<id>`) follows the roster while it is
-built and is swept once the image holds no next build.
+It was built the way G8's was (PR 3048's image, switch and marker file, brought back in PR 3362):
+the image held `gufo` at `PIN` and `gufo-next` beside it, and the debug console's
+`POST /api/debug/llm/engine` `{"engine": "gufo", "build": "next"}` switched through the usual
+drain, load, smoke and rollback. While the image held both, an update that rebuilt the engine
+compiled two, each under its own time limit.
 
-**Box comparison** (debug console only), both builds on the served model and settings:
-1. Ops → Update; the log shows the next Gufo building beside the current one, and
-   `GET /llm/engine` answers `gufo_next_source` starting `69aac66a`.
-2. The same prompts and rounds as G8 on each build: decode, first token, four at once, and greedy
-   answers compared token for token.
-3. A render beside a chat on the next build: the new expert launch needs all its workgroups on the
-   GPU at once, and upstream's fix for two processes decoding was not measured beside ComfyUI.
-4. Tools, a picture and a video on the next build.
+**On the box** (2027-01-01, debug console, same model and settings, the Minecraft bot paused):
+- **Decode** averaged 132.5 tok/s on the next build against 123.7 on the pinned one over the same
+  six streamed prompts (+7%; two later runs on the pinned build at about 70 tok/s were left out as
+  disturbed, the next build's matching runs held 128-138). First token about 0.15 s on both; four
+  requests at once 193 against 189 tok/s.
+- **Answers:** 20 greedy answers, the same text and token count on both.
+- **A render beside a chat** (klein, 11-24 s) did not stall the new expert launch: decode fell to
+  82 tok/s while it ran and was back at 133 the request after.
+- **Smoke** (text, tool, picture) passed on a switch to each build. A video was not sent.
+- **Two surprises.** The stored build choice from G8 (`next`) outlived #3076, so the first update
+  with both builds started the next one before any smoke test; and that update ran the old
+  `update-inner.sh` against the new `local-engine.sh`, which no longer had
+  `local_engine_drop_next`, so it stopped at its last steps (the engine came back; a second update
+  finished clean). A later comparison that brings the switch back should reset the stored choice.
 
-**Exit:** the owner keeps one, as in G8; keeping the next one moves `PIN` and the patches to it and
-removes the second build again.
+The owner then asked for it to be the only engine: `PIN` and the patches are now those built as
+`gufo-next`, and the second build, its switch and its marker are removed again, as in G8. The next
+build's disk tier (`prompt-next/`) is swept by the first sync without a marker. Going back is a
+revert of that change.
 
 ## 6. Risks
 
