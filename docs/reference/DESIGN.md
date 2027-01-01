@@ -6241,14 +6241,18 @@ edge (the chat's gap taken back, so the rail runs straight out of the card, not 
 gap), its sides and bottom bordered and rounded. It is a shade lighter than the card: a
 `--surface-2`/`--surface` mix on a plain chat, and over a chat picture its own glass, a lighter
 tint with less dimming than the bubble's (`--surface-2` at 58%, `blur(14px)`, `--glass-dim`
-+0.06; the owner asked for it "a little lighter"). **The tray slides** (owner: "more like a
-slidable tray"): a grab bar on its bottom lip (`.fb-hl-handle`, a 36×4 `--text-3` bar whose
-button reaches the 44 px floor) closes it to one line on a tap or a drag up and opens it on a
-tap or a drag down; only a slide, never a mount, eases the lanes in from the lip (reduced motion
-honored). **The rail folds** too (owner 2026-12-29: "collapsible if I click on
-it"): a strip down the rail's whole length (`.fb-hl-fold`, over the gutter) folds the tree to one
-line on a single curve, *3 builders · 2 working · 1 waiting · Desk 4* (`crewGist`; *helpers* when
-the crew is mixed) with a steel dot, green once all ended, and a tap on that line opens it again. A tap opens **that
++0.06; the owner asked for it "a little lighter"). **The tray slides shut** (owner: "more like a slidable tray"): a grab bar on its bottom lip
+(`.fb-hl-handle`, a 36×4 `--text-2` bar whose pointer-only button reaches the 44 px floor; a
+tap or a drag up), or a strip down the rail's whole length (`.fb-hl-fold`, over the gutter, the
+keyboard's way), shuts it. **Shut leaves nothing under the reply** (owner 2027-01-01): the lanes
+collapse to a bare anchor (`.fb-hl-shut`, `display: contents`), and the crew's start marker
+(below) is what opens it again. Its jump reads *Show ↓*, its `aria-expanded` is false, focus
+moves to it, and a tap opens the tray and scrolls to it. The two share one store keyed by the
+lanes' anchor. Only where no marker can open it (a deep-research card nests its lanes with
+none) does the shut tray keep its one line, *3 builders · 2 working · 1 waiting · Desk 4*
+(`crewGist`; *helpers* when the crew is mixed) with a steel dot, green once all ended, and a
+tap on that line opens it again. Only an opening, never a mount, eases the lanes in from the
+lip (reduced motion honored). A tap on a helper opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then

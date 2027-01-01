@@ -526,3 +526,8 @@
     animation: none;
   }
 }
+/* A shut tray leaves no box at all, so the chat's gap doesn't hold an empty row under the reply;
+   its start marker is what opens it again. */
+.fb-shell .fb-hl-shut {
+  display: contents;
+}

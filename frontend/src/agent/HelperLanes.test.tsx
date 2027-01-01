@@ -10,6 +10,7 @@ import {
   isCrewFan,
   laneFile,
   laneLine,
+  lanesAnchor,
   plain,
   shortAgo,
   stepFile,
@@ -411,69 +412,86 @@ describe("the rail", () => {
     vi.restoreAllMocks();
   });
 
-  it("folds the whole tree to one line from the rail, and opens it again", () => {
+  it("shuts to nothing under the reply, and its start marker opens it again", () => {
+    const kids = [child({ childId: "a" }), child({ childId: "b", status: "done" })];
+    const f = fan(kids);
+    const { container } = render(
+      <>
+        <HelperStartMarker fan={f} callId="c1" />
+        <HelperLanes fan={f} anchor={lanesAnchor("c1")} running />
+      </>,
+    );
+    const marker = () => screen.getByRole("button", { name: /^2 helpers working/ });
+    expect(marker()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: /^Hide the helpers/ }));
+    // Nothing of the tray is left: no lanes, no gist line, no grab bar.
+    expect(container.querySelector(".fb-hl")).toBeNull();
+    expect(container.querySelector(".fb-hl-folded")).toBeNull();
+    expect(container.querySelector(".fb-hl-handle")).toBeNull();
+    expect(container.querySelector(`#${lanesAnchor("c1")}`)).toHaveClass("fb-hl-shut");
+    // The marker says so, and takes the focus the gone control had.
+    expect(marker()).toHaveAttribute("aria-expanded", "false");
+    expect(marker()).toHaveAccessibleName("2 helpers working, 1 of 2 done. Show the helpers");
+    expect(marker().textContent).toContain("Show ↓");
+    expect(document.activeElement).toBe(marker());
+    fireEvent.click(marker());
+    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
+    // Opening eases the lanes in; only an open, never a mount.
+    const tray = container.querySelector(".fb-hl") as HTMLElement;
+    expect(tray).toHaveClass("slid");
+    fireEvent.animationEnd(tray.querySelector(".fb-hl-lanes") as HTMLElement);
+    expect(tray).not.toHaveClass("slid");
+    expect(marker().textContent).toContain("Live below ↓");
+  });
+
+  it("keeps the one-line gist when no start marker can open it again", () => {
     const kids = [
       child({ childId: "a", persona: "builder", status: "done", phase: "end_turn" }),
       child({ childId: "b", persona: "builder" }),
       child({ childId: "c", persona: "builder", phase: "queued" }),
     ];
     const { container } = render(<HelperLanes fan={fan(kids)} running />);
-    fireEvent.click(screen.getByRole("button", { name: /^Fold the helpers to one line/ }));
+    expect(container.querySelector(".fb-hl")).not.toHaveClass("slid");
+    fireEvent.click(screen.getByRole("button", { name: /^Hide the helpers/ }));
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
     const line = screen.getByRole("button", {
       name: "3 builders · 1 working · 1 waiting · 1 done. Show the helpers",
     });
-    // Each toggle hands focus to the control that replaced the one pressed.
     expect(document.activeElement).toBe(line);
     fireEvent.click(line);
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3);
     expect(document.activeElement).toBe(container.querySelector(".fb-hl-fold"));
   });
 
-  it("slides the tray closed and open from its grab bar, by tap or drag", () => {
+  it("slides the tray shut from its grab bar, by tap or drag up", () => {
     const kids = [child({ childId: "a" }), child({ childId: "b", status: "done" })];
     const { container } = render(<HelperLanes fan={fan(kids)} running />);
-    // Pointer-only: the fold strip and the folded line carry it for the keyboard.
+    // Pointer-only: the fold strip carries it for the keyboard.
     const bar = () => container.querySelector(".fb-hl-handle") as HTMLElement;
+    const open = () => screen.getByRole("button", { name: /Show the helpers$/ });
     expect(bar()).toHaveAttribute("aria-hidden", "true");
     expect(bar()).toHaveAttribute("tabindex", "-1");
-    // No slide yet: a mount never plays the drawer's ease.
-    expect(container.querySelector(".fb-hl")).not.toHaveClass("slid");
     fireEvent.click(bar());
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: /^2 helpers · 1 working · 1 done/ })).toBeVisible();
-    const tray = container.querySelector(".fb-hl") as HTMLElement;
-    expect(tray).toHaveClass("slid");
-    // The ease ends, and with it the mark: a later mount doesn't replay it.
-    fireEvent.animationEnd(tray.querySelector(".fb-hl-lanes") as HTMLElement);
-    expect(tray).not.toHaveClass("slid");
-    // A drag down opens it; the click the drag ends in doesn't close it again.
+    fireEvent.click(open());
+    // A drag down goes nowhere, and the click it ends in doesn't shut it either.
     fireEvent.pointerDown(bar(), { clientY: 100 });
     fireEvent.pointerUp(bar(), { clientY: 140 });
     fireEvent.click(bar());
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
-    // A drag up closes it, and a second drag up leaves it closed.
+    // A drag up shuts it, and the bar goes with the tray.
     fireEvent.pointerDown(bar(), { clientY: 140 });
     fireEvent.pointerUp(bar(), { clientY: 100 });
-    fireEvent.click(bar());
+    expect(bar()).toBeNull();
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
-    fireEvent.pointerDown(bar(), { clientY: 140 });
-    fireEvent.pointerUp(bar(), { clientY: 100 });
-    fireEvent.click(bar());
-    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
+    fireEvent.click(open());
     // A drag whose click never comes (some phones send none) doesn't swallow the next tap.
     fireEvent.pointerDown(bar(), { clientY: 100 });
     fireEvent.pointerUp(bar(), { clientY: 140 });
-    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
     fireEvent.pointerDown(bar(), { clientY: 100 });
     fireEvent.pointerUp(bar(), { clientY: 104 });
     fireEvent.click(bar());
     expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(0);
-    // A press that barely moves is a tap.
-    fireEvent.pointerDown(bar(), { clientY: 100 });
-    fireEvent.pointerUp(bar(), { clientY: 104 });
-    fireEvent.click(bar());
-    expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(2);
   });
 
   it("sums a mixed crew as helpers, with the desk", () => {
