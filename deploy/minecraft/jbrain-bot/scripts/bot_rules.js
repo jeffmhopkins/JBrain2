@@ -655,6 +655,9 @@ export const NATURAL = new Set([
   "dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay",
   "stone", "granite", "diorite", "andesite", "deepslate", "tuff", "calcite", "sandstone", "red_sandstone",
   "netherrack",
+  // A mangrove swamp's ground: trial 55 (2027-01-01, a new world) was walled in by roots
+  // over mud on every leg out, and couldn't dig its way up any of them.
+  "mud", "muddy_mangrove_roots", "mangrove_roots", "moss_block", "rooted_dirt", "mycelium",
   ...ORE_IDS,
 ]);
 
@@ -1200,9 +1203,10 @@ export const viewParts = (text, max = VIEW_PART_MAX) => {
 const toolFor = (id) => {
   if (LOGS.includes(id)) return { kind: "axe", tier: 0 };
   if (LEAVES.test(id)) return { kind: "hoe", tier: 0 };
-  if (["dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay"].includes(id)) {
+  if (["dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay", "mud", "muddy_mangrove_roots", "moss_block", "rooted_dirt", "mycelium"].includes(id)) {
     return { kind: "shovel", tier: 0 };
   }
+  if (id === "mangrove_roots") return { kind: "axe", tier: 0 };
   if (/(^|_)(iron|copper|lapis)_ore$/.test(id)) return { kind: "pickaxe", tier: 2 };
   if (/(^|_)(gold|diamond|redstone|emerald)_ore$/.test(id) && id !== "nether_gold_ore") return { kind: "pickaxe", tier: 3 };
   return { kind: "pickaxe", tier: 1 };

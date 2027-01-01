@@ -700,6 +700,18 @@ test("on the corner of a block over open air, a walk first steps onto the block 
   assert.equal(bot.location.x, 0.8);
 });
 
+test("on mud, its feet a little under the block's top, a direct move reads the ground ahead as level", () => {
+  const bot = direct();
+  sim.advance(3);
+  for (let x = -2; x <= 30; x++) for (let z = -2; z <= 2; z++) sim.overworld.setBlockAt({ x, y: 64, z }, "minecraft:mud");
+  bot.location = { x: 0.5, y: 64.875, z: 0.5 };
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
+  toDirect();
+  assert.equal(bot.moves.length, 1);
+  loops(3);
+  assert.equal(bot.jumps ?? 0, 0);
+});
+
 test("at the bottom of a hole, a direct move with no step to climb gives up soon", () => {
   const bot = direct();
   // Past the spawn's set-down first: the sim's solid ground has no hole dug in it, so the

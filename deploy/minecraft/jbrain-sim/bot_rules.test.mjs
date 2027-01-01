@@ -1134,3 +1134,10 @@ test("a full chest throws out rubble, the smallest stack first, keeping 128 cobb
   assert.equal(r.rubbleSlot([it(0, "cobblestone", 64), it(1, "cobblestone", 64), it(2, "cobblestone", 20)]), 2);
   assert.ok(!r.isRubble("raw_iron") && r.isRubble("minecraft:tuff"));
 });
+
+test("a mangrove swamp's mud and roots may be dug through to climb, by hand", () => {
+  for (const id of ["mud", "muddy_mangrove_roots", "mangrove_roots", "moss_block"]) {
+    assert.equal(r.climbRefusal(`minecraft:${id}`, []), null);
+    assert.equal(r.bestTool(id, []).slot, -1);
+  }
+});

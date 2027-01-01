@@ -363,7 +363,10 @@ const homeSpotNear = (b) => {
  * hazard. */
 const lookAhead = (b, to) => {
   const pos = b.location;
-  const y = Math.floor(pos.y);
+  // On mud, soul sand or farmland its feet are a little under the block's top, in the
+  // block it stands on: trial 55 (2027-01-01, a mangrove swamp) read every mud block
+  // ahead as a step up, and each leg out was stuck a few blocks on.
+  const y = Math.floor(pos.y + 0.25);
   const read = (col) => R.aheadOf((dy) => b.dimension.getBlock({ x: col.x, y: y + dy, z: col.z })?.typeId);
   const ahead = R.aheadAll(R.sweptColumns(pos, to).map(read));
   const under = b.dimension.getBlock({ x: Math.floor(to.x), y: Math.floor(to.y) - 1, z: Math.floor(to.z) })?.typeId;
