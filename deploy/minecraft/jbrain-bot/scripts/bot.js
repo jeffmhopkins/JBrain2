@@ -2309,15 +2309,16 @@ const shearTask = (b, tick) => {
         }
         return null;
       }
-      if (now - tick >= (kill ? R.KILL_TICKS : R.SHEAR_TICKS)) {
-        sheepShunned.set(sheep.id, now + R.SHUN_TICKS);
-        return ["failed", { outcome: "timeout", at: at(b) }];
-      }
+      // A kill in the last ticks still has its wool picked up.
       if (kill && s.hits > 0 && (!sheep.isValid || !alive(sheep))) {
         // Dead where it was last hit: its wool lies there.
         s.shornAt = now;
         s.spot = s.last;
         return null;
+      }
+      if (now - tick >= (kill ? R.KILL_TICKS : R.SHEAR_TICKS)) {
+        sheepShunned.set(sheep.id, now + R.SHUN_TICKS);
+        return ["failed", { outcome: "timeout", at: at(b) }];
       }
       if (!sheep.isValid || !alive(sheep)) return ["failed", { outcome: "the sheep went away" }];
       // Where it is now: a hit knocks it back, and it dies where the last one sent it.
