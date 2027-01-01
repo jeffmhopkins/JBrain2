@@ -459,9 +459,9 @@ def source_marker_note(first: int, web: Sequence[WebSource]) -> str:
     """The line a web result ends with: the marker each of its pages is cited by, `first` being
     the first page's number. Handed over for the same reason as `computation_marker_note`."""
     if len(web) == 1:
-        return f"\n\nCite this page as [^{first}] (exactly that marker)."
+        return f"\n\nCite this page in this turn's answer as [^{first}] (exactly that marker)."
     rows = "\n".join(f"[^{first + i}] {w.url}" for i, w in enumerate(web))
-    return f"\n\nCite these pages by exactly these markers:\n{rows}"
+    return f"\n\nCite these pages in this turn's answer by exactly these markers:\n{rows}"
 
 
 def computation_marker_note(n: int) -> str:
@@ -3572,7 +3572,8 @@ class AgentLoop:
                 len(out.sources) + len(out.web_sources) + len(out.entities)
             )
             if out.web_sources:
-                cite_note += source_marker_note(first, out.web_sources)
+                # The rows are addresses off the web, so they are defanged like the result.
+                cite_note += _inert(source_marker_note(first, out.web_sources))
         self._log_call(call, ok=True, duration_ms=elapsed, result_chars=len(result.content))
         # By keyword: this list has grown past the point where a reader can check a
         # positional call against the dataclass, and inserting a field mid-list silently

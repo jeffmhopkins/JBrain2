@@ -331,6 +331,9 @@ class LoopTurnExecutor:
                 # tracks this turn live.
                 general_knowledge_label=profile.reads_knowledge_base,
                 context_window=context_window,
+                # A continuation, reminder or relay answer lands in the owner's chat, whose
+                # bubble resolves `[^n]` like a /chat turn's.
+                cite_sources=True,
                 tree=tree,
                 here=where.here if where is not None else None,
                 here_as_of=where.as_of if where is not None else None,

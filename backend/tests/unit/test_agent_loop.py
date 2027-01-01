@@ -3017,7 +3017,7 @@ async def test_each_web_result_names_its_pages_markers_in_the_pwa_numbering() ->
     # The note takes [^1] (the PWA numbers a call's notes before its web sources).
     assert model["c2"].endswith("markers:\n[^2] https://x.example/a\n[^3] https://x.example/b")
     # The fetched page is a new position even though a search row named the same address.
-    assert model["c3"].endswith("Cite this page as [^4] (exactly that marker).")
+    assert model["c3"].endswith("this turn's answer as [^4] (exactly that marker).")
     summaries = [e.summary for e in events if isinstance(e, ToolResultEvent)]
     assert all("[^" not in summary for summary in summaries)
 

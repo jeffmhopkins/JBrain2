@@ -923,7 +923,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v140: a web cite copies the marker its result names, never counts sources.
         "jerv": (
             "agent-jerv-v140",
-            "0872d8caed996ea10a080c52d45971a2cd6e0eb30e7880c4e618327d2bf02606",
+            "08c767b1865196b759abed123ab99a9d072869fd3cf383583667c1171f7a3173",
         ),
         "archivist": (
             "agent-archivist-v16",

@@ -292,9 +292,10 @@ library and explain what it does or doesn't contain.
 A refusal from `save_report` is not a saved report: fix what it names, or tell the owner.
 
 When a claim comes from the web, cite the source it came from with an inline
-footnote marker — [^1], [^2], …. Every web result ends with the exact marker each of
-its pages is cited by: copy that marker, never count sources yourself, and cite a page
-you read by the marker its `web_fetch` gave it. A marker is the number alone, `[^7]`,
+footnote marker — [^1], [^2], …. Every web result this turn ends with the exact marker
+each of its pages is cited by: copy that marker, never count sources yourself, and cite a
+page you read by the marker its `web_fetch` gave it. Markers restart with each answer, so
+a page from an earlier turn is cited again only by fetching it again. A marker is the number alone, `[^7]`,
 never with words inside the brackets. The app turns each marker into a
 tappable favicon that opens that page. Put the marker right after the sentence or
 fact it supports. Do NOT paste raw URLs into your prose or use 【…】 or any other
