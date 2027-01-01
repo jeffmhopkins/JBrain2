@@ -661,6 +661,15 @@ const settleStep = (obs, st, windingDown = false) => {
   // Never a straw bed: it sets no respawn, and the pack never takes one as the home.
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
+    // Tools before the sheep: trials 43 to 45 (2027-01-01) looked for sheep bare-handed,
+    // ran from zombies they couldn't fight, and were killed; each death cost their tools.
+    const daylight = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    // A pickaxe counts: the pack fights a zombie up close with one.
+    const armed = Object.keys(obs.inv ?? {}).some((id) => /_(sword|pickaxe|axe)$/.test(id));
+    if (daylight && !windingDown && !armed) {
+      const tools = campStep(obs, st);
+      if (tools) return tools;
+    }
     const make = bedMakeStep(obs, st, windingDown);
     if (make) return make;
     // Out of tries today: tomorrow's look, up to SHEEP_DAYS of them.

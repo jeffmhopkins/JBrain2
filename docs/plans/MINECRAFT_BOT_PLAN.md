@@ -1400,7 +1400,9 @@ sleep in a bed at all.
   - Trial 47 was cut off by an update. Trial 48 (slot4, seed 1808672988), on snowy slopes,
     walked into powder snow twice and froze to death both times. The pathfinder walks
     over it as ground. Sunk in it (feet or head), the bot now digs it out, head first,
-    and pushes up, except in a mine.
+    and pushes up, except in a mine. Its other two deaths were to mobs while it looked for
+    sheep bare-handed, as in trials 43 to 45. A bot with no home and no sword, pickaxe or
+    axe now makes its first tools by day (`campStep`) before it looks for sheep.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

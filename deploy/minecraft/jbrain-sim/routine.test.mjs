@@ -644,12 +644,12 @@ test("a camp is each night's own, a busy sleep sent again, and a straw bed never
   const spot = { x: 120, y: 65, z: 210 };
   const p = r.decide(obs({ home: null, home_spot: spot, pos: { x: 121.5, y: 65, z: 211.5 }, inv: { straw_bed: 1, red_bed: 1 } }), state({ settle: spot }));
   assert.deepEqual([p.verb, p.args.block], ["place", "red_bed"]);
-  assert.equal(r.decide(obs({ home: null, inv: { straw_bed: 1 } }), state()).verb, "shear");
+  assert.equal(r.decide(obs({ home: null, inv: { straw_bed: 1, wooden_sword: 1 } }), state()).verb, "shear");
 });
 
 test("no home and no bed: wool from sheep (shears or none), planks, then a bed at a table", () => {
   const st = state();
-  const lost = (inv, kw = {}) => obs({ home: null, inv, ...kw });
+  const lost = (inv, kw = {}) => obs({ home: null, inv: { wooden_sword: 1, ...inv }, ...kw });
   // No shears made first: the pack kills the sheep for its wool.
   let s = r.decide(lost({ iron_ingot: 2 }), st);
   assert.deepEqual([s.verb, s.bedmake], ["shear", true]);
@@ -742,7 +742,7 @@ test("no sheep found in a day's tries: it looks again the next days, then stops"
   const bare = r.decide(obs({ home: null, inv: {} }), st);
   assert.deepEqual([bare.verb, bare.args, bare.wood], ["collect", { block: "oak_log", count: 2 }, true]);
   st.wood_tried = [...r.WOODS];
-  const lost = (time = DAY) => obs({ home: null, inv: {}, time });
+  const lost = (time = DAY) => obs({ home: null, inv: { wooden_sword: 1 }, time });
   assert.match(r.decide(lost(), st).why, /looks again tomorrow/);
   assert.match(r.decide(obs({ home: null, inv: { oak_log: 2, stone_sword: 1, stone_pickaxe: 1 } }), state({ shear_tries: 8 })).why, /looks again tomorrow/);
   for (let day = 1; day < r.SHEEP_DAYS; day++) {
@@ -787,7 +787,7 @@ test("no trees near: it walks on to look again, a few legs a day", () => {
   assert.equal(r.decide(obs({ home: null, inv: { white_wool: 3 } }), woolly).verb, "go_to");
   // A new day: the sheep looked for first, then the legs again.
   r.decide(obs({ home: null, inv: {}, time: NIGHT }), st);
-  assert.equal(lost().verb, "shear");
+  assert.equal(r.decide(obs({ home: null, inv: { wooden_sword: 1 } }), st).verb, "shear");
   Object.assign(st, { shear_tries: 8, wood_tried: [...r.WOODS] });
   assert.equal(lost().verb, "go_to");
 });
@@ -840,7 +840,10 @@ test("no home after a death: its things picked up by day before a bed is made", 
   const st = state({ recover: true });
   assert.equal(r.decide(obs({ home: null, inv: {} }), st).verb, "recover");
   r.learn(r.step("recover"), { status: "done", outcome: "picked up 8" }, st);
-  assert.equal(r.decide(obs({ home: null, inv: {} }), st).verb, "shear");
+  assert.equal(r.decide(obs({ home: null, inv: { wooden_sword: 1 } }), st).verb, "shear");
+  // Bare-handed by day: its first tools before the sheep, not after.
+  assert.deepEqual(r.decide(obs({ home: null, inv: {} }), state()).args, { block: "oak_log", count: 2 });
+  assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT }), state()).verb, "hole_up");
   // By night, not out to where it died.
   const night = state({ recover: true });
   assert.equal(r.decide(obs({ home: null, inv: {}, time: NIGHT }), night).verb, "hole_up");
