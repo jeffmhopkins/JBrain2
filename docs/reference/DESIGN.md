@@ -733,7 +733,8 @@ fast it read and wrote.
   takes, streamed clips until their relay closes. Its card reads *Qwen3 speech* or *Qwen3
   voice design*, how many characters, and the voice; the words are never kept, since
   read-aloud cannot tell whether they came from a firewalled chat. Kokoro speaks on the CPU
-  and is not listed.
+  and is not listed. Not listed yet: a GrowBot creature's named Qwen3 voice and the wall
+  kiosk's read-aloud, which ask tts-stt directly without passing the api.
 - **Every model call streams, so every call is read the same way** [decided, owner
   2026-12-16: "force all calls through the same streaming path"; "close the other path
   too"]. The vitals row learns a call's first word and running output from its streamed

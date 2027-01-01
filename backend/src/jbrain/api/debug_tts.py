@@ -208,7 +208,7 @@ async def tts_probe(
     first_audio: float | None = None
     try:
         async with (
-            speech_calls.speaking(body.voice, body.text),
+            speech_calls.speaking(body.voice, body.text) as call,
             httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client,
         ):
             if clone is not None and reference is not None:
@@ -236,6 +236,8 @@ async def tts_probe(
                         first_audio = round(time.monotonic() - started, 3)
             finally:
                 await resp.aclose()
+            if call is not None and resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"speech service: {exc!r}") from exc
     seconds = round(time.monotonic() - started, 3)

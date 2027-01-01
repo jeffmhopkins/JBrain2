@@ -368,6 +368,8 @@ async def relay_audio(
         except httpx.HTTPError as exc:
             # Headers are sent: the clip just ends where the box stopped.
             log.warning("brain_tts.stream_cut", voice=voice, error=type(exc).__name__)
+            if call is not None:
+                call.failed(type(exc).__name__)
         finally:
             await close()
 

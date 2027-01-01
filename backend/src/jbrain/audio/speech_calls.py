@@ -5,9 +5,12 @@ Kokoro speaks on the CPU and is left out: Box vitals explains the GPU. A Qwen3 v
 takes, and read-aloud, the panels, door talk and narration all reach it through tts-stt, so
 every api path that asks for one opens this scope around the request.
 
-The words themselves are never kept: read-aloud has no scope to say whether they came from a
-chat that reads health or location, and host telemetry holds no domain data. The row says how
-many characters and in which voice.
+The words themselves are never kept, nor the preview of the turn around the clip: read-aloud
+has no scope to say whether they came from a chat that reads health or location, and host
+telemetry holds no domain data. The row says how many characters and in which voice.
+
+Two Qwen3 paths never reach the api and are not listed yet: a GrowBot creature's named voice
+and the wall kiosk's read-aloud each ask tts-stt's `/tts` directly.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ async def speaking(voice: str, words: str) -> AsyncIterator[model_calls.Call | N
         kind=SPEAKING,
         detail=f"{len(words)} characters · {_voice_name(voice)}",
         bare_errors=True,
+        keep_preview=False,
     ) as call:
         yield call
 
@@ -62,5 +66,6 @@ async def designing(description: str) -> AsyncIterator[model_calls.Call]:
         kind=DESIGNING,
         detail=f"a voice from a {len(description)}-character description",
         bare_errors=True,
+        keep_preview=False,
     ) as call:
         yield call

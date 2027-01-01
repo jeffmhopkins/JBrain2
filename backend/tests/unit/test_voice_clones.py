@@ -4,12 +4,14 @@ the speech service faked. tests/integration/test_voice_clones_pg.py covers the t
 
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import uuid
 import wave
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -17,9 +19,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain import voice_describe
+from jbrain import model_calls, voice_describe
 from jbrain.api import brain
 from jbrain.api.deps import get_settings
+from jbrain.audio import tts
 from jbrain.audio import voice_clones as vc
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
@@ -571,3 +574,57 @@ def test_a_lone_half_of_an_emoji_never_reaches_the_screen() -> None:
     said = description_from('{"description": "a sly grin \\ud83d"}')
     said.encode()
     assert said.startswith("a sly grin")
+
+
+@pytest.fixture
+def listed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Each Qwen3 clip Box vitals was asked to list, with how it ended."""
+    seen: list[dict[str, object]] = []
+
+    @contextlib.asynccontextmanager
+    async def track(caller: str, label: str, **kw: object) -> AsyncIterator[model_calls.Call]:
+        outcome: dict[str, object] = {"status": "ok", "error": ""}
+        try:
+            yield model_calls.Call(outcome)
+        finally:
+            seen.append({"caller": caller, **kw, **outcome})
+
+    monkeypatch.setattr(model_calls, "track", track)
+    return seen
+
+
+async def test_clone_design_and_named_qwen3_clips_are_each_listed_once(
+    listed: list[dict[str, object]],
+) -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/tts/design":
+            return httpx.Response(200, content=_wav(12.0))
+        return httpx.Response(503 if "fail" in req.url.params.get("text", "") else 200)
+
+    transport = httpx.MockTransport(handler)
+    base = "http://tts-stt:8801"
+    await vc.render_clone(base, "Hi.", (b"RIFF", "x"), npu=False, params={}, transport=transport)
+    await vc.design_sample(base, "an old man", transport=transport)
+    await tts.speak_wav(base, {"text": "Hello.", "voice": "qwen3-ryan"}, transport=transport)
+    with pytest.raises(tts.SpeechUnavailable):
+        await tts.speak_wav(base, {"text": "fail", "voice": "qwen3-ryan"}, transport=transport)
+    await tts.speak_wav(base, {"text": "Hello.", "voice": "kokoro-af_heart"}, transport=transport)
+    assert [(c["kind"], c["detail"], c["status"]) for c in listed] == [
+        ("Qwen3 speech", "3 characters · a cloned voice", "ok"),
+        ("Qwen3 voice design", "a voice from a 10-character description", "ok"),
+        ("Qwen3 speech", "6 characters · ryan", "ok"),
+        ("Qwen3 speech", "4 characters · ryan", "failed"),
+    ]
+    assert all(c["keep_preview"] is False and c["bare_errors"] is True for c in listed)
+
+
+async def test_a_clone_with_no_recording_is_not_listed_as_qwen3(
+    listed: list[dict[str, object]],
+) -> None:
+    """tts-stt speaks a clone id it has no recording for with Kokoro, on the CPU."""
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, content=b"RIFF"))
+    voice = SimpleNamespace(
+        reference=None, lexicon=(), params={"voice": f"{vc.CLONE_PREFIX}{uuid.uuid4()}"}
+    )
+    await tts.speak("http://tts-stt:8801", cast(Any, voice), "Hello.", transport=transport)
+    assert listed == []

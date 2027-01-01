@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain import model_calls, vitals_turns
+from jbrain.audio import speech_calls
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_note_conversation_rls import owner_ctx
@@ -1323,3 +1325,26 @@ async def test_a_firewalled_chats_peek_keeps_no_render_prompt(wired: async_sessi
     found = await vitals_turns.peek(wired, OWNER, run)
     assert found is not None
     assert all(c["prompt"] == "" and c["preview"] == "" for c in found["calls"])
+
+
+async def test_a_qwen3_clip_keeps_neither_its_words_nor_a_failures_url(
+    wired: async_sessionmaker,
+) -> None:
+    """A Qwen3 clip is listed by its length and voice; its words may be a firewalled chat's, so
+    neither the turn's preview nor an HTTP error that quotes the `?text=` URL is kept."""
+    with model_calls.about(preview="what was my blood pressure"):
+        async with speech_calls.speaking("qwen3-ryan", "It was fine."):
+            await asyncio.sleep(0.01)
+        with contextlib.suppress(httpx.ConnectError):
+            async with speech_calls.speaking("qwen3-ryan", "It was fine."):
+                raise httpx.ConnectError("GET http://tts-stt/tts?text=It+was+fine.")
+        async with speech_calls.speaking("kokoro-af_heart", "Not on the GPU."):
+            pass
+    await _settled()
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    assert len(found["calls"]) == 2
+    assert all(c["caller"] == "speech" and c["preview"] == "" for c in found["calls"])
+    assert {c["error"] for c in found["calls"]} == {"", "ConnectError"}
+    assert {c["detail"] for c in found["calls"]} == {"12 characters · ryan"}
+    speed = await model_calls.speed(wired, OWNER, seconds=60, buckets=6)
+    assert speed["models"] == []

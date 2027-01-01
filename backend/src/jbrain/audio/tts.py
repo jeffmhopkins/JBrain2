@@ -36,15 +36,19 @@ async def speak_wav(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
     timeout_s: float = TTS_TIMEOUT_S,
+    listed: bool = True,
 ) -> bytes:
     """tts-stt's `GET /tts` for `params` (`panel_agent.tts_params`). Prefer `speak`, which also
-    knows the owner's cloned voices."""
+    knows the owner's cloned voices. `listed` False keeps a clip off Box vitals that is not
+    what its voice id says (a clone with no recording, which tts-stt speaks with Kokoro)."""
     base = tts_url.rstrip("/")
     if not base:
         raise SpeechUnavailable("this box has no speech service configured")
     try:
         async with (
-            speech_calls.speaking(params.get("voice", ""), params.get("text", "")) as call,
+            speech_calls.speaking(
+                params.get("voice", "") if listed else "", params.get("text", "")
+            ) as call,
             httpx.AsyncClient(timeout=timeout_s, transport=transport) as http,
         ):
             resp = await http.get(f"{base}/tts", params=params)
@@ -75,7 +79,9 @@ async def speak(
         if clone is not None:
             # A clone deleted on another device: tts-stt speaks its default voice for the id.
             log.warning("tts.clone_without_recording")
-        return await speak_wav(tts_url, params, transport=transport, timeout_s=timeout_s)
+        return await speak_wav(
+            tts_url, params, transport=transport, timeout_s=timeout_s, listed=clone is None
+        )
     base = tts_url.rstrip("/")
     if not base:
         raise SpeechUnavailable("this box has no speech service configured")

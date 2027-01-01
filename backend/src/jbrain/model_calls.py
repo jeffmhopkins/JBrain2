@@ -997,6 +997,7 @@ async def track(
     prompt: str = "",
     detail: str = "",
     bare_errors: bool = False,
+    keep_preview: bool = True,
 ) -> AsyncIterator[Call]:
     """Record one model call for the duration of the block.
 
@@ -1004,7 +1005,8 @@ async def track(
     it); `prompt` is kept whole and stands in for the scope's preview (a render's own prompt,
     not the chat message it came from), and `detail` is what else the work was (a size).
     `bare_errors` keeps only a failure's type, for a call whose error text can quote what it
-    was asked (an HTTP error names its URL, and a speech URL carries the words).
+    was asked (an HTTP error names its URL, and a speech URL carries the words), and
+    `keep_preview` False keeps none of the scope's preview either.
 
     Never awaits a write: the row is opened and settled by a background task, so the call
     pays for creating a task and nothing else. A call the caller abandons (an owner's Stop,
@@ -1039,6 +1041,8 @@ async def track(
         "prompt": "",
         "detail": _clip(detail),
     }
+    if not keep_preview:
+        row["preview"] = ""
     if prompt and not row["walled"]:
         row["prompt"] = prompt[:_PROMPT_MAX]
         row["preview"] = preview_of(prompt)
