@@ -409,6 +409,7 @@ export const JUMP_STALL_MOVE = 0.2;
 const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
+export const isWater = (id) => WATER.test(bare(id ?? ""));
 // What a body walks through: air, ground cover and water.
 export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 // A torch is never stood on: the home's own light its inner corners (routine.js).

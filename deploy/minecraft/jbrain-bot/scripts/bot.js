@@ -2461,6 +2461,19 @@ const loadRoutine = () => {
   return Routine.freshState();
 };
 
+/** Its head under water, whatever it's doing: a jump, the game's only swim up, each loop.
+ * Trial 37 (2027-01-01, a new world) drowned twice at one lake, a walk ending in it. */
+const surface = (b) => {
+  const p = b.location;
+  let id;
+  try {
+    id = b.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y + 1.6), z: Math.floor(p.z) })?.typeId;
+  } catch {
+    return;
+  }
+  if (R.isWater(id)) b.jump();
+};
+
 const loop = () => {
   try {
     const b = live();
@@ -2487,6 +2500,7 @@ const loop = () => {
     keepInventory(b);
     scanStep(b);
     reflexes(b, tick);
+    surface(b);
     if (task) {
       const out = task.step(b, tick);
       if (out) {

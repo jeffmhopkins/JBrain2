@@ -977,6 +977,19 @@ test("a death ends the verb and blocks the next one, and respawn brings no copy 
   assert.equal(last().why, "the bot isn't dead");
 });
 
+test("its head under water, it swims up whatever it's doing", () => {
+  const bot = spawn();
+  loops(1);
+  const before = bot.jumps;
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:water");
+  loops(1);
+  assert.ok(bot.jumps > before);
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:air");
+  const dry = bot.jumps;
+  loops(1);
+  assert.equal(bot.jumps, dry);
+});
+
 test("a new world's spawn at the build limit: spawned and respawned on the ground under it", () => {
   const was = world.getDefaultSpawnLocation;
   world.getDefaultSpawnLocation = () => ({ x: 0, y: 320, z: 0 });
