@@ -1,6 +1,6 @@
 ---
 name: puppets
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: cheap
