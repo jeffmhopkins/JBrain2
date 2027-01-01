@@ -3177,6 +3177,21 @@ def test_a_rebuild_that_lost_the_next_gufo_has_the_api_go_back(
         assert _idx(calls, "compose restart api") < _idx(calls, "up -d --no-build")
 
 
+def test_a_refresh_whose_next_gufo_failed_alone_still_succeeds(tmp_path: Path) -> None:
+    """The current engine rebuilt and serves, as the update counts it; only the WARNING
+    says the next one can not be chosen."""
+    _marker(tmp_path, _NEXT_SOURCE)
+    proc, _ = _run_engine(
+        tmp_path,
+        'local_engine_rebuild && echo "rc:0." || echo "rc:$?."',
+        fail="with-next",
+        running="gufo",
+        **_GUFO_INSTALLED,
+    )
+    assert "rc:0." in proc.stdout, proc.stdout + proc.stderr
+    assert "the next Gufo did not build" in proc.stdout
+
+
 def test_the_marker_is_the_file_the_api_reads() -> None:
     engine = (DEPLOY.parent / "backend/src/jbrain/llm/engine.py").read_text()
     assert 'GUFO_NEXT_MARKER = "gufo-next.txt"' in engine
