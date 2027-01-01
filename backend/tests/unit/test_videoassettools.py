@@ -833,6 +833,15 @@ async def test_a_line_keeps_its_puppet_mouth_cues(env: _Env) -> None:
     assert "mouth" not in second
 
 
+async def test_a_line_keeps_the_arm_gestures_its_tags_scripted(env: _Env) -> None:
+    await env.call(narration=["[wave] Tom here.", "No arms."])
+    assert sorted(p["text"] for p in env.spoken) == ["No arms.", "Tom here."]
+    first, second = env.manifest()["narration"]
+    assert first["text"] == "Tom here." and "gestures" not in second
+    assert first["gestures"] == [{"start": 0.0, "gesture": "wave"}]
+    assert "gestures wave at 0.0 s" in str(await env.call())
+
+
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:
     out = await env.call(narration="Hello there.")
     (line,) = env.manifest()["narration"]

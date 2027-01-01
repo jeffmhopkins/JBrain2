@@ -3871,7 +3871,9 @@ puppet, and name, voice and delete do not show.
 - The stage, then the name row and **Say something**, as a draft's.
 - **Arms** (painted puppets): on a head-only one, **Give it arms** (violet) repaints it from
   the waist up with its arm poses, as a change to save or discard. A waist-up one says so
-  instead, and shows neither What should change? nor Mouths, which repaint only a face for now.
+  instead, with the gesture tags (**[wave]**, **[explain]**, **[point]**, **[shrug]**,
+  **[together]**) to put before a word in Say something, whose placeholder names one, and shows
+  neither What should change? nor Mouths, which repaint only a face for now.
 - **What should change?**: the words in a card with **Change** (violet) and what it will do
   ("Repaints the face from this one, then the blink and mouths, about a minute"). A drawn
   puppet is redrawn by the language model, a painted one repainted by the image model.

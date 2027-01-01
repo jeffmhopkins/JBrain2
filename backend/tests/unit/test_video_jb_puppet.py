@@ -56,7 +56,10 @@ const handle = window.JBPuppet.mount(tl, spec);
 function frame(t) {
   clock.t = t;
   const out = {};
-  for (const [id, e] of Object.entries(els)) out[id] = e.attrs.transform || "";
+  for (const [id, e] of Object.entries(els)) {
+    out[id] = e.attrs.transform || "";
+    if ("opacity" in e.attrs) out[`${id}:opacity`] = e.attrs.opacity;
+  }
   const mouth = els[`${spec.key}-mouth`];
   out.mouth = mouth ? mouth.parentNode.children.map((c) => c.innerHTML).join("|") : "";
   return out;
@@ -156,3 +159,56 @@ def test_the_puppets_screen_runs_the_same_file_as_the_renderer() -> None:
     assert copy.read_bytes() == here.read_bytes(), (
         "copy backend/src/jbrain/video/jb_puppet.js to frontend/src/puppets/"
     )
+
+
+ARMS = ["pose-wave", "hole-wave", "pose-wave-mid", "hole-wave-mid", "pose-point", "hole-point"]
+
+
+def _shown(frame: dict[str, Any]) -> list[str]:
+    """The arm poses a frame shows, each checked to cut its own hole in the body."""
+    on = [
+        k.split(":")[0][len("pp1-pose-") :] for k, v in frame.items() if "-pose-" in k and v == "1"
+    ]
+    for name in on:
+        assert frame[f"pp1-hole-{name}:opacity"] == "1"
+    holes = [k for k, v in frame.items() if "-hole-" in k and v == "1"]
+    assert len(holes) == len(on)
+    return on
+
+
+@needs_node
+def test_a_gesture_swaps_in_through_its_in_between_and_back_to_rest(tmp_path: Path) -> None:
+    # A wave scripted 0.5 s into a line at 1.0 lands 0.2 s early, at 1.3, on 2s (1.3333).
+    lines = [{"start": 1.0, "dur": 3, "cues": [[0, 3, "C"]], "gestures": [[0.5, "wave"]]}]
+    times = [1.2, 1.34, 1.42, 2.0, 3.77, 3.81, 3.88, 5.0]
+    frames = _run(tmp_path, _spec(lines=lines), [*ALL, *ARMS], times)["frames"]
+    shown = [_shown(f) for f in frames]
+    assert shown == [[], ["wave-mid"], ["wave"], ["wave"], ["wave"], ["wave-mid"], [], []]
+    back = _run(tmp_path, _spec(lines=lines), [*ALL, *ARMS], times[::-1])["frames"]
+    assert back[::-1] == frames
+
+
+@needs_node
+def test_a_gesture_without_a_pose_is_skipped_and_one_without_an_in_between_swaps_straight(
+    tmp_path: Path,
+) -> None:
+    lines = [
+        {
+            "start": 0,
+            "dur": 6,
+            "cues": [],
+            "gestures": [[0.2, "shrug"], [1.2, "point"], [2.2, "wave"], [2.6, "nope!"]],
+        }
+    ]
+    frames = _run(tmp_path, _spec(lines=lines), [*ALL, *ARMS], [0.1, 1.0, 1.05, 1.9, 2.0])
+    shown = [_shown(f) for f in frames["frames"]]
+    # No shrug pose: rest. point has no in-between and gives way straight to wave's, with no
+    # in-between out of it since wave follows at once.
+    assert shown == [[], ["point"], ["point"], ["point"], ["wave-mid"]]
+
+
+@needs_node
+def test_a_rig_without_arms_ignores_gestures(tmp_path: Path) -> None:
+    lines = [{"start": 0, "dur": 2, "cues": [], "gestures": [[0.5, "wave"], ["x", 3]]}]
+    frames = _run(tmp_path, _spec(lines=lines), ALL, [0.0, 0.5, 1.0])["frames"]
+    assert not any(":opacity" in k for f in frames for k in f if "pose" in k)

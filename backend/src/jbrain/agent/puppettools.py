@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -78,11 +79,19 @@ def _stage_html(puppet: puppets.Puppet) -> str:
     )
 
 
+def _arms(puppet: puppets.Puppet) -> str:
+    """A waist-up puppet's gestures, the tags its narration lines can script."""
+    if not puppets.is_body_rig(puppet.rig):
+        return ""
+    poses = sorted(set(re.findall(r'id="(?:[\w-]+-)?pose-([a-z]+)"', puppet.rig)))
+    return f", waist-up, gestures {' '.join(f'[{p}]' for p in poses) or 'none yet'}"
+
+
 def _line(puppet: puppets.Puppet, *, kind: str, prompt: str = "") -> str:
     said = f' — drawn from "{prompt[:_PROMPT_SHOWN]}"' if prompt else ""
     return (
         f"- {puppet.name} (id {puppet.key}, {kind}; voice {puppet.voice}, speed"
-        f" {puppet.speed:g}, mouth {puppet.mouth.get('style', 'lips')}){said}"
+        f" {puppet.speed:g}, mouth {puppet.mouth.get('style', 'lips')}{_arms(puppet)}){said}"
     )
 
 

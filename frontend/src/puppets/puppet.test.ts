@@ -226,3 +226,31 @@ describe("jb_puppet painted style", () => {
     expect(document.querySelectorAll("#pk-head > g")).toHaveLength(1);
   });
 });
+
+describe("mountPuppet", () => {
+  it("moves a waist-up puppet's arms where the said line's tags put them", async () => {
+    const { mountPuppet } = await import("./puppet");
+    document.body.innerHTML =
+      `<svg id="pk"><g id="pk-head"><g id="pk-figure"></g><rect id="pk-mouth"/>` +
+      `<image id="pk-pose-wave" opacity="0"/><rect id="pk-hole-wave" opacity="0"/></g></svg>`;
+    const puppet = {
+      mouth: { style: "lips" },
+      motion: { bob: 0, blink: 0, brow: 0 },
+      seed: 3,
+    } as unknown as Parameters<typeof mountPuppet>[0];
+    const said = {
+      audio: "",
+      media_type: "audio/wav",
+      duration_s: 3,
+      cues: [],
+      gestures: [{ start: 1, gesture: "wave" }],
+    };
+    const draw = mountPuppet(puppet, "pk", said);
+    const wave = () => document.getElementById("pk-pose-wave")?.getAttribute("opacity");
+    draw?.(0.2);
+    expect(wave()).toBe("0");
+    draw?.(1.5);
+    expect(wave()).toBe("1");
+    expect(document.getElementById("pk-hole-wave")?.getAttribute("opacity")).toBe("1");
+  });
+});

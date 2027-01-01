@@ -11,7 +11,12 @@ interface PuppetSpec {
   motion: Puppet["motion"];
   seed: number;
   duration: number;
-  lines: { start: number; dur: number; cues: [number, number, string][] }[];
+  lines: {
+    start: number;
+    dur: number;
+    cues: [number, number, string][];
+    gestures?: [number, string][];
+  }[];
 }
 
 interface Driver {
@@ -41,6 +46,7 @@ export function mountPuppet(
           start: 0,
           dur: said.duration_s,
           cues: said.cues.map((c) => [c.start, c.end, c.value] as [number, number, string]),
+          gestures: (said.gestures ?? []).map((g) => [g.start, g.gesture] as [number, string]),
         },
       ]
     : [];

@@ -48,8 +48,15 @@ from jbrain.image_gen.render import (
 from jbrain.llm import LlmRouter, local_catalog
 from jbrain.llm import live as live_parts
 from jbrain.llm.types import ReasoningChunk, StreamPart, TextChunk
+from jbrain.video import (
+    gesture_tags,
+    puppet_body,
+    puppet_gen,
+    puppet_picture,
+    puppet_store,
+    puppets,
+)
 from jbrain.video import narration as speech
-from jbrain.video import puppet_body, puppet_gen, puppet_picture, puppet_store, puppets
 from jbrain.video.puppet_gen import WORDS_MAX, DrawError, draw
 from jbrain.video.puppet_store import PuppetLimit, PuppetRepo, StoredPuppet
 
@@ -58,8 +65,9 @@ router = APIRouter(prefix="/puppets", dependencies=[Depends(owner_only)])
 
 SAY_MAX = 300
 JOBS_KEPT = 20
-# (wav, its length in seconds, mouth cues or None) for a line in a puppet's voice.
-Said = tuple[bytes, float, list[dict[str, Any]] | None]
+# (wav, its length in seconds, mouth cues or None, scripted arm gestures or None) for a line in
+# a puppet's voice.
+Said = tuple[bytes, float, list[dict[str, Any]] | None, list[dict[str, Any]] | None]
 Say = Callable[[puppets.Puppet, str], Awaitable[Said]]
 
 
@@ -108,7 +116,8 @@ def speaker_for(ctx: SessionContext, store: Any, clones: vc.VoiceCloneRepo, tts_
             tts_url=tts_url,
             reference=await clones.reference_for(ctx, puppet.voice),
         )
-        return clips[0].wav, clips[0].duration_s, clips[0].mouth
+        clip = clips[0]
+        return clip.wav, clip.duration_s, clip.mouth, clip.gestures
 
     return say
 
@@ -815,7 +824,7 @@ async def say_line(
     """The line spoken in the puppet's voice, as a WAV with its mouth cues, for the screen to
     play with the puppet talking. A line without cues still plays; the puppet babbles."""
     words = " ".join(body.text.split())
-    if not words:
+    if not gesture_tags.split(words).text:
         raise HTTPException(status_code=422, detail="say something for the puppet to say")
     if say is None:
         raise HTTPException(status_code=503, detail="this box has no speech service")
@@ -823,7 +832,7 @@ async def say_line(
     if puppet is None:
         raise HTTPException(status_code=404, detail="no such puppet")
     try:
-        wav, duration, cues = await say(puppet, words)
+        wav, duration, cues, moves = await say(puppet, words)
     except speech.NarrationError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
     return {
@@ -831,6 +840,7 @@ async def say_line(
         "media_type": "audio/wav",
         "duration_s": duration,
         "cues": cues or [],
+        "gestures": moves or [],
     }
 
 

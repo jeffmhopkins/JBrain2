@@ -434,8 +434,7 @@ def build_body_rig(
     return puppets.sanitize_rig(svg)
 
 
-def is_body_rig(rig: str) -> bool:
-    return f'id="{FIGURE}"' in rig or f'-{FIGURE}"' in rig
+is_body_rig = puppets.is_body_rig
 
 
 async def _cut_body(cutout: pp.Cutout | None, img: Image.Image) -> Image.Image | None:

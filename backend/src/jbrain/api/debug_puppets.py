@@ -309,7 +309,7 @@ async def say_probe(
     request.state.debug_detail = f"puppet say {puppet_id} in {puppet.voice}"
     say = speaker_for(ctx, store, vc.VoiceCloneRepo(maker), settings.brain_tts_url)
     try:
-        wav, duration, cues = await say(puppet, words)
+        wav, duration, cues, moves = await say(puppet, words)
     except speech.NarrationError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
     shapes: dict[str, int] = {}
@@ -320,6 +320,7 @@ async def say_probe(
         "voice": puppet.voice,
         "duration_s": duration,
         "cues": cues,
+        "gestures": moves,
         "shapes": shapes,
         "painted_mouths": painted,
         "levels": levels_of(wav),

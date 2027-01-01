@@ -247,7 +247,7 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
                 {"start": 0.2, "end": 0.4, "value": "C"},
                 {"start": 0.4, "end": 0.5, "value": "X"},
             ]
-            return _wav(), 0.5, cues
+            return _wav(), 0.5, cues, None
 
         return say
 
@@ -262,7 +262,15 @@ async def test_a_puppet_s_line_is_read_for_its_mouth_never_its_audio(
     assert heard == ["hello there"] and out["shapes"] == {"X": 2, "C": 1}
     assert out["duration_s"] == 0.5 and out["levels"] is not None
     # Every field named: one that carried the audio would fail here.
-    assert set(out) == {"voice", "duration_s", "cues", "shapes", "painted_mouths", "levels"}
+    assert set(out) == {
+        "voice",
+        "duration_s",
+        "cues",
+        "gestures",
+        "shapes",
+        "painted_mouths",
+        "levels",
+    }
     assert out["painted_mouths"] == []
     painted = replace(
         puppets.builtins()["tom"],

@@ -237,6 +237,20 @@ def test_spoken_lines_carry_their_starts_and_cues() -> None:
     assert pp.spoken_lines(page, odd)[0]["cues"] == []
 
 
+def test_spoken_lines_carry_their_scripted_gestures_in_order() -> None:
+    page, manifest = _page()
+    cast(Any, manifest["narration"])[1]["gestures"] = [
+        {"start": 1.2, "gesture": "point"},
+        {"start": 0.3, "gesture": "wave"},
+        {"start": "soon", "gesture": "shrug"},
+        {"start": 0.5},
+        "wave",
+    ]
+    lines = pp.spoken_lines(page, manifest)
+    assert "gestures" not in lines[0]
+    assert lines[1]["gestures"] == [[0.3, "wave"], [1.2, "point"]]
+
+
 def test_a_presenter_goes_on_in_its_corner_and_talks() -> None:
     page, manifest = _page()
     out = pp.with_presenter(page, {"puppet": "scout", "corner": "top_left", "size": 0.3}, manifest)
@@ -250,6 +264,24 @@ def test_a_presenter_goes_on_in_its_corner_and_talks() -> None:
     assert spec["key"] == "pp1" and spec["mouth"]["style"] == "screen" and spec["seed"] == 217
     assert spec["lines"][0]["cues"] == [[0.1, 0.4, "C"]]
     assert pp.with_presenter(page, "tom", manifest).count("vendor/jb-puppet.js") == 1
+
+
+def test_a_waist_up_presenter_stands_on_the_bottom_edge_and_gestures() -> None:
+    page, manifest = _page()
+    cast(Any, manifest["narration"])[0]["gestures"] = [{"start": 0.2, "gesture": "wave"}]
+    scout = pp.builtins()["scout"]
+    body = replace(
+        scout,
+        key="b0d1",
+        rig=scout.rig.replace('<g id="head"', '<g id="figure"></g><g id="head"', 1),
+    )
+    crew = {"b0d1": body}
+    out = pp.with_presenter(page, {"puppet": "b0d1", "corner": "top_left"}, manifest, crew)
+    assert "bottom:0;left:2%;height:" in out
+    mount = out.index("JBPuppet.mount(tl,")
+    spec = json.loads(out[mount + len("JBPuppet.mount(tl,") : out.index(");\n", mount)])
+    assert spec["lines"][0]["gestures"] == [[0.2, "wave"]]
+    assert pp.is_body_rig(body.rig) and not pp.is_body_rig(scout.rig)
 
 
 @pytest.mark.parametrize(
@@ -920,7 +952,7 @@ async def test_a_puppet_in_a_cloned_voice_speaks_through_the_clone(
     )
     assert say is not None
     puppet = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice=f"qwen3-npu-clone-{cid}")
-    got, seconds, cues = await say(puppet, "Hello there")
+    got, seconds, cues, _ = await say(puppet, "Hello there")
     assert got == wav and seconds == pytest.approx(0.5) and cues and sent == [("Hello there", True)]
     assert params_sent[-1]["pitch"] == "-3.0" and params_sent[-1]["robot"] == "1"
     gone = pp_.Puppet(key="k", name="n", rig="", mouth={}, voice="qwen3-clone-" + "f" * 8 + cid[8:])

@@ -612,6 +612,7 @@ def build_video_asset_handlers(
                 "text": c.text,
                 "duration_s": c.duration_s,
                 **({"mouth": c.mouth} if c.mouth else {}),
+                **({"gestures": c.gestures} if c.gestures else {}),
                 # Which voice spoke it, so a puppet never mouths lines in another's.
                 **({"voice": voice.params["voice"]} if voice and "voice" in voice.params else {}),
             }
@@ -1036,6 +1037,7 @@ def _summary(
             f"{n['name']} {float(n['duration_s']):.1f} s suggested start"
             f" {float(n['suggested_start_s']):.2f} s"
             + (f' "{n["text"]}"' if script and n.get("text") else "")
+            + _gestures_said(n)
             for n in lines
         )
         out.append(f"Narration ({len(lines)}): {shown}.")
@@ -1053,3 +1055,13 @@ def _brief(manifest: dict[str, Any]) -> str:
     if n := len(manifest.get("more_tracks") or []):
         parts.append(f"{n} more song{'s' if n != 1 else ''}")
     return ", ".join(parts) or "no assets"
+
+
+def _gestures_said(line: dict[str, Any]) -> str:
+    """The arm gestures a line's tags scripted, so the model sees its tags were taken."""
+    moves = [g for g in line.get("gestures") or [] if isinstance(g, dict)]
+    if not moves:
+        return ""
+    return " gestures " + ", ".join(
+        f"{g.get('gesture')} at {float(g.get('start') or 0):.1f} s" for g in moves
+    )

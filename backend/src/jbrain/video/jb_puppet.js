@@ -11,10 +11,15 @@
  * file.
  *
  *   JBPuppet.mount(tl, {key, mouth: {style, line, fill, tongue}, motion: {bob, blink, brow},
- *                       seed, lines: [{start, dur, cues: [[start, end, shape], ...]}]})
+ *                       seed, lines: [{start, dur, cues: [[start, end, shape], ...],
+ *                                      gestures: [[start, name], ...]}]})
  *
- * A line's cues are relative to its start. A line with no cues gets a seeded babble, so a box
- * without Rhubarb still has a puppet that talks while the narration plays.
+ * A line's cues and gestures are relative to its start. A line with no cues gets a seeded
+ * babble, so a box without Rhubarb still has a puppet that talks while the narration plays. A
+ * waist-up puppet's rig carries `<key>-pose-<name>` and `<key>-pose-<name>-mid` pictures of its
+ * arms, each with a `<key>-hole-<name>` that cuts the resting arms out of the body under it
+ * (docs/plans/PUPPET_GESTURES_PLAN.md): a gesture shows them, and a name the rig has no pose
+ * for is skipped.
  */
 (function () {
   "use strict";
@@ -65,6 +70,12 @@
   // sound as late, and the blend into each shape would otherwise trail it by a frame or two.
   const LEAD_S = 0.06;
   const BABBLE = ["B", "C", "E", "D", "F", "C", "B", "H", "G", "C"];
+  // Arm gestures, swapped like the mouths on 2s: the in-between for two frames going in and
+  // coming out, the pose held until the next gesture or GESTURE_HOLD_S. An arm starts moving
+  // GESTURE_LEAD_S before its word, as an animator leads a gesture so it lands on the stress.
+  const GESTURE_LEAD_S = 0.2;
+  const GESTURE_HOLD_S = 2.5;
+  const GESTURE_NAME = /^[a-z]{1,20}(-mid)?$/;
   const NS = "http://www.w3.org/2000/svg";
 
   function shape(v) {
@@ -166,6 +177,42 @@
       } else done.push(c);
     }
     return done;
+  }
+
+  // The lines' gestures as stop-motion swaps, [[start, end, pose name], ...] in time order, on
+  // 2s from the first frame: an in-between in and out when the rig has one and the hold leaves
+  // room, none out when the next gesture follows straight on. A gesture with no pose is dropped.
+  function gestures(lines, pose) {
+    const step = 2 * FRAME, hold = Math.round(GESTURE_HOLD_S / step) * step, marks = [];
+    for (const ln of lines) {
+      for (const g of ln.gestures) {
+        const name = Array.isArray(g) ? String(g[1]) : "";
+        const at = ln.start + (Number(Array.isArray(g) ? g[0] : NaN)) - GESTURE_LEAD_S;
+        if (Number.isFinite(at) && pose(name)) marks.push([Math.max(0, Math.round(at / step) * step), name]);
+      }
+    }
+    marks.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (let i = 0; i < marks.length; i++) {
+      const [start, name] = marks[i], next = marks[i + 1];
+      const end = next ? Math.min(next[0], start + hold) : start + hold;
+      if (end - start < step - 1e-6) continue;
+      const mid = pose(name + "-mid") ? name + "-mid" : null;
+      const into = mid && end - start >= 3 * step - 1e-6;
+      const away = into && !(next && next[0] <= end + 1e-6);
+      let a = start, b = end;
+      if (into) { out.push([a, a + step, mid]); a += step; }
+      if (away) b -= step;
+      out.push([a, b, name]);
+      if (away) out.push([b, end, mid]);
+    }
+    return out;
+  }
+
+  // The pose shown at a time, read on 2s as the mouths are, or null at rest.
+  function poseAt(moves, t) {
+    const at = Math.floor(t / (2 * FRAME) + 1e-6) * 2 * FRAME, i = find(moves, at + 1e-6);
+    return i < 0 ? null : moves[i][2];
   }
 
   function babble(dur, seed) {
@@ -293,8 +340,31 @@
     const lines = (Array.isArray(spec.lines) ? spec.lines : []).map((ln, i) => {
       const start = Number(ln.start) || 0, dur = Math.max(0, Number(ln.dur) || 0);
       const cues = Array.isArray(ln.cues) && ln.cues.length ? ln.cues : babble(dur, seed * 31 + i);
-      return { start, dur, cues, swaps: plan(cues) };
+      const gestures = Array.isArray(ln.gestures) ? ln.gestures : [];
+      return { start, dur, cues, swaps: plan(cues), gestures };
     }).sort((a, b) => a.start - b.start);
+
+    // Each pose the rig has, by name, with the hole it cuts in the body: [picture, hole].
+    const poses = {};
+    function pose(name) {
+      if (!GESTURE_NAME.test(name)) return null;
+      if (!(name in poses)) {
+        const el = part("pose-" + name);
+        poses[name] = el ? [el, part("hole-" + name)] : null;
+      }
+      return poses[name];
+    }
+    const moves = gestures(lines, pose);
+    // One arm pose at a time, its hole with it, so the resting arms never show behind it.
+    function showPose(name) {
+      for (const [n, got] of Object.entries(poses)) {
+        if (!got) continue;
+        const on = n === name ? "1" : "0";
+        got[0].setAttribute("opacity", on);
+        if (got[1]) got[1].setAttribute("opacity", on);
+      }
+    }
+
 
     const r = rng(seed), blinks = [], looks = [];
     const gap = 5.5 - 3.5 * blinkRate;
@@ -359,7 +429,9 @@
     }
 
     function draw(t) {
+      if (moves.length) showPose(poseAt(moves, t));
       const p = mouthShape(t + LEAD_S);
+
       // D, the widest shape, opens 55: the brows and tilt follow the opening as a share of it.
       const talk = Math.min(1, (p.top + p.bot) / 42);
       if (mouth) mouth.innerHTML = drawMouth(style, p, st, clip);
