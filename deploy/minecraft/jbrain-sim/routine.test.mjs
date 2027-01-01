@@ -704,15 +704,27 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   assert.match(r.decide(lost({}), st).why, /give it a bed.*no wool after 8/);
 });
 
-test("no home and no bed at night: dug in till sunup, once a night", () => {
+test("no home and no bed from dusk: dug in till sunup, a few spots tried", () => {
   const st = state();
   const dark = obs({ home: null, inv: { raw_iron: 3 }, time: NIGHT });
-  const s = r.decide(dark, st);
+  let s = r.decide(dark, st);
   assert.deepEqual([s.verb, s.homeless], ["hole_up", true]);
-  r.learn(s, { status: "failed", why: "no room to dig a hole here" }, st);
+  assert.equal(r.decide(obs({ home: null, inv: {}, time: { tick: 12500 } }), state()).verb, "hole_up");
+  // Refused (trial 33: a ravine): 8 on, and another try there.
+  r.learn(s, { status: "refused", why: "no side to dig a way out of a hole to" }, st);
+  s = r.decide(dark, st);
+  assert.deepEqual([s.verb, s.args], ["go_to", { x: 109.5, z: 201.5 }]);
+  r.learn(s, { status: "done" }, st);
+  s = r.decide(dark, st);
+  assert.equal(s.verb, "hole_up");
+  for (let i = 1; i < r.HOLE_SPOTS; i++) {
+    r.learn(r.step("hole_up", {}, { homeless: true }), { status: "failed", why: "no room" }, st);
+    if (i < r.HOLE_SPOTS - 1) assert.equal(r.decide(dark, st).verb, "go_to");
+  }
+  // All tried: on with the night's work, no hole again till the next dusk.
   assert.notEqual(r.decide(dark, st).verb, "hole_up");
   // A bed in the pack: put down at once, night or not.
-  assert.equal(r.decide(obs({ home: null, inv: { red_bed: 1 }, time: NIGHT }), state()).verb === "hole_up", false);
+  assert.notEqual(r.decide(obs({ home: null, inv: { red_bed: 1 }, time: NIGHT }), state()).verb, "hole_up");
   // The next day clears it.
   r.decide(obs({ home: null, inv: {} }), st);
   assert.equal(r.decide(dark, st).verb, "hole_up");
