@@ -1,14 +1,16 @@
 """The single reader and writer of `app.puppets` (migration 0427; PUPPETS_PLAN.md §4).
 
 Every call runs under the caller's context, so RLS (`has_domain_scope('general')`) decides
-whether a puppet is visible. A rig is sanitized again, and its other fields checked again,
-every time a row is read, so a tightened fence covers puppets saved before it changed.
+whether a puppet is visible; an owner chat with no read scopes (a Research chat, a spoken turn)
+reads as the owner narrowed to `general`, `foodtools._food_session`'s rule. A rig is sanitized
+again, and its other fields checked again, every time a row is read, so a tightened fence
+covers puppets saved before it changed.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -58,6 +60,16 @@ def _row(r: Any) -> StoredPuppet | None:
     return StoredPuppet(puppet=puppet, prompt=r.prompt, kept=bool(r.kept), created_at=r.created_at)
 
 
+def _reader(ctx: SessionContext) -> SessionContext:
+    """A Research chat's Jerv answered "No puppets of your own are saved" beside the owner's
+    kept one (owner, 2027-01-01): its session reads no domains. Puppets are the owner's own
+    drawings in `general`, so such a session sees them, and never anything wider; a device
+    key, a token or a chat narrowed to another domain stays as it was."""
+    if ctx.principal_kind == "owner" and ctx.owner_scoped and not ctx.domain_scopes:
+        return replace(ctx, domain_scopes=("general",))
+    return ctx
+
+
 class PuppetRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
@@ -67,14 +79,14 @@ class PuppetRepo:
         where = (
             "kept" if not drafts else f"kept OR updated_at > now() - interval '{DRAFT_HOURS} hours'"
         )
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             rows = await s.execute(
                 text(f"SELECT {_COLS} FROM app.puppets WHERE {where} ORDER BY created_at DESC")
             )
             return [p for p in map(_row, rows) if p is not None]
 
     async def get(self, ctx: SessionContext, puppet_id: str) -> StoredPuppet | None:
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             row = (
                 await s.execute(
                     text(f"SELECT {_COLS} FROM app.puppets WHERE id = cast(:id AS uuid)"),
@@ -98,7 +110,7 @@ class PuppetRepo:
             }
         )
         words = puppets.plain(prompt)[:PROMPT_MAX] or fields["name"]
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             await s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
             await self._sweep(s)
             count = (await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one()
@@ -128,7 +140,7 @@ class PuppetRepo:
         return stored
 
     async def count(self, ctx: SessionContext) -> int:
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             return int((await s.execute(text("SELECT count(*) FROM app.puppets"))).scalar_one())
 
     async def update(
@@ -151,7 +163,7 @@ class PuppetRepo:
         if voice is not None:
             sets.append("voice = :voice")
             params["voice"] = puppets.checked_fields({"voice": voice})["voice"]
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             row = (
                 await s.execute(
                     text(
@@ -164,7 +176,7 @@ class PuppetRepo:
         return _row(row) if row is not None else None
 
     async def delete(self, ctx: SessionContext, puppet_id: str) -> bool:
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             gone = await s.execute(
                 text("DELETE FROM app.puppets WHERE id = cast(:id AS uuid) RETURNING id"),
                 {"id": puppet_id},
@@ -172,7 +184,7 @@ class PuppetRepo:
             return gone.first() is not None
 
     async def sweep(self, ctx: SessionContext) -> None:
-        async with scoped_session(self._maker, ctx) as s:
+        async with scoped_session(self._maker, _reader(ctx)) as s:
             await self._sweep(s)
 
     @staticmethod
