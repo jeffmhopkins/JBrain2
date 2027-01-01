@@ -2806,9 +2806,13 @@ test("shear with no shears kills the sheep and picks up the wool it drops", () =
   sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 8.5, y: 64, z: 1 });
   // As the game: a sheep with its wool drops one on death.
   const hit = bot.attackEntity.bind(bot);
+  // As the game: its wool only once the death has played out, a second on.
   bot.attackEntity = (e) => {
     const r = hit(e);
-    if (e.record.dead) sim.overworld.dropItem(new ItemStack("minecraft:white_wool", 1), { ...e.record.loc });
+    if (e.record.dead) {
+      const at = { ...e.record.loc };
+      system.runTimeout(() => sim.overworld.dropItem(new ItemStack("minecraft:white_wool", 1), at), R.DEATH_DROP_TICKS - 5);
+    }
     return r;
   };
   send({ op: "shear", id: "k" });

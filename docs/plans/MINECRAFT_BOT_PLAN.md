@@ -1421,6 +1421,9 @@ sleep in a bed at all.
     16 and only looked at each leg's end. Sheep are now seen within `SHEEP_SIGHT` (40,
     the protected window's reach), the shear chases from there, and a leg out to sheep
     ends as soon as one it may take is in sight.
+    Its first kill there picked up no wool. A killed mob drops its loot only once its
+    death has played out, so the shear now waits `DEATH_DROP_TICKS` for it, at the spot
+    the last hit knocked the sheep to.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

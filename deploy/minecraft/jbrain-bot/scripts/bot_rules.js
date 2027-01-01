@@ -28,6 +28,8 @@ export const SHEEP_SIGHT = 40;
 export const SIGHT_TICKS = 20;
 export const SHEAR_REACH = 2.5;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
+// How long a killed mob's death plays before its drops appear.
+export const DEATH_DROP_TICKS = 30;
 export const SHEAR_TICKS = 30 * 20;
 // A kill for the wool, with no shears: a hit sheep runs, and the chase takes longer.
 export const KILL_TICKS = 60 * 20;
