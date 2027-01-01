@@ -4,7 +4,7 @@
 // chat opens with its picture already painted.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, generatedImageUrl } from "./api/client";
+import { type BackdropView, api, generatedImageUrl } from "./api/client";
 import { THEME_EVENT, currentThemeId, themeById } from "./theme";
 import type { Theme } from "./themeColors";
 import { syncOwnThemes } from "./themeSync";
@@ -60,7 +60,7 @@ export function phoneSize(): { w: number; h: number } {
  * none. A chat not saved yet shows the set's next picture, the one the box will most likely
  * give it, so a first message rarely changes it.
  */
-export function useChatBackdrop(sessionId: string | null): Backdrop | null {
+export function useChatBackdrop(sessionId: string | null, view?: BackdropView): Backdrop | null {
   const [theme, setTheme] = useState(wornTheme);
   const [, bump] = useState(0);
   // Counts this chat's asks: an answer is kept only if no later ask went out, so a first pick
@@ -74,61 +74,68 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
 
   const bg = theme?.background;
   const images = bg?.images ?? [];
-  const key = theme && sessionId ? `${theme.id}/${sessionId}` : null;
-  const cached = key ? readPicks()[key] : undefined;
+  // A chat not saved yet wears its view's stand-in, the one the box will give it, kept here
+  // under the view's own key (chat ids are UUIDs, so "@<view>" is never one).
+  const standKey = theme && view ? `${theme.id}/@${view}` : null;
+  const key = theme && sessionId ? `${theme.id}/${sessionId}` : standKey;
+  const picks = readPicks();
+  const cached = key ? picks[key] : undefined;
   // A cached pick outside the set is asked about once more: a removed picture moves the chat
   // on, while one from an older nightly set it still wears comes back the same, and is then
   // trusted for as long as the app is open.
   const stale = !cached || (!images.includes(cached) && !confirmed.has(`${key}:${cached}`));
 
   useEffect(() => {
-    if (!theme || !key || !sessionId || images.length === 0 || !stale) return;
+    if (!theme || !key || images.length === 0 || !stale) return;
     let live = true;
     const fresh = cached === undefined;
     const ask = ++asks.current;
-    api
-      .pickThemePicture(theme.id, sessionId)
+    const asked = sessionId
+      ? api.pickThemePicture(theme.id, sessionId, view)
+      : api.themeStandIn(theme.id, view ?? "research");
+    asked
       .then((imageId) => {
         if (ask !== asks.current) return;
         keepPick(key, imageId);
         if (imageId) confirmed.add(`${key}:${imageId}`);
+        if (sessionId && fresh && standKey) {
+          // The chat took its view's stand-in, and the box drew the next one: ask anew.
+          keepPick(standKey, null);
+        } else if (sessionId && fresh) {
+          // An older box moved the set's next; read it back.
+          void syncOwnThemes();
+        }
         if (live) bump((n) => n + 1);
-        // A first pick moved the set's next on the box; read it so the next new chat's
-        // stand-in is the picture it will really get.
-        if (fresh) void syncOwnThemes();
       })
       .catch(() => {
-        // Offline or the box is down: the cached pick, or the set's next, stands.
+        // Offline or the box is down: the cached pick, or the best guess below, stands.
       });
     return () => {
       live = false;
     };
-  }, [theme, key, sessionId, images.length, stale, cached]);
+  }, [theme, key, sessionId, standKey, images.length, stale, cached, view]);
 
   const themeId = theme?.id;
-  // Before the box answers (or for a chat not saved yet), the one it will most likely give.
-  const imageId =
-    bg && images.length > 0 ? (cached ?? images[(bg.next ?? 0) % images.length]) : undefined;
+  // Before the box answers: the view's stand-in (what a new chat gets), else the set's next.
+  const guess = (standKey ? picks[standKey] : undefined) ?? images[(bg?.next ?? 0) % images.length];
+  const imageId = bg && images.length > 0 ? (cached ?? guess) : undefined;
   const shuffle = useCallback(() => {
     if (!themeId) return;
     const ask = ++asks.current;
     api
-      .shuffleThemePicture(themeId, sessionId, imageId)
+      .shuffleThemePicture(themeId, sessionId, imageId, view)
       .then((imageId) => {
         if (!imageId || ask !== asks.current) return;
-        if (sessionId) {
-          keepPick(`${themeId}/${sessionId}`, imageId);
-          confirmed.add(`${themeId}/${sessionId}:${imageId}`);
-          bump((n) => n + 1);
-        } else {
-          // The set's next moved on the box; reading it back paints the stand-in.
-          void syncOwnThemes();
-        }
+        // No chat and no view: the set's next moved; reading it back paints the stand-in.
+        if (!key) return void syncOwnThemes();
+        keepPick(key, imageId);
+        confirmed.add(`${key}:${imageId}`);
+        bump((n) => n + 1);
       })
       .catch(() => {
         // Offline or the box is down: the picture stays.
       });
-  }, [themeId, sessionId, imageId]);
+  }, [themeId, key, sessionId, imageId, view]);
 
   return bg && imageId ? { url: generatedImageUrl(imageId), dim: bg.dim, shuffle } : null;
 }
