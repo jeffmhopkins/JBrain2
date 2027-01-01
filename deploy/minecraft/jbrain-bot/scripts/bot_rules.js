@@ -826,6 +826,9 @@ const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
 
 // A hillside's surface, dug out of a hole's stair as rock is.
 const TOPSOIL = /(^|_)(grass_block|podzol|mycelium|moss_block|mud|snow_block|dirt_path|rooted_dirt|coarse_dirt|sand|red_sand)$/;
+/** Plain ground, natural earth or rock, never a player's cobblestone: what the bot may dig
+ * out of its way without a mine's checks. */
+export const isEarth = (id) => (ROCK.test(bare(id ?? "")) || TOPSOIL.test(bare(id ?? ""))) && !/cobble/.test(bare(id ?? ""));
 
 // hole_up (§B2b): a night out of bed spent three blocks down a shaft under a cover block
 // (the box, 2026-12-30: mobs about the home all night stopped the sleep and killed the bot
@@ -861,8 +864,7 @@ export const holePlan = (start, idAt, { slope = true } = {}) => {
   // A side with open air over its stair first; on a slope (trial 41, 2027-01-01: every
   // spot on a hillside refused), one whose air is plain earth or rock, dug out before the
   // shaft, with nothing over it that would fall in.
-  const earth = (id) => (ROCK.test(bare(id)) || TOPSOIL.test(bare(id))) && !/cobble/.test(bare(id));
-  const clearable = (l) => open(l) || (earth(idAt(l)) && !falls(idAt(l)) && !falls(idAt({ ...l, y: l.y + 1 })));
+  const clearable = (l) => open(l) || (isEarth(idAt(l)) && !falls(idAt(l)) && !falls(idAt({ ...l, y: l.y + 1 })));
   for (const fits of slope ? [open, clearable] : [open]) {
     for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
       const n = (k, y) => at(dx * k, y, dz * k);

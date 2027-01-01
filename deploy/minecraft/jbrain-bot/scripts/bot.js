@@ -2485,7 +2485,24 @@ const surface = (b) => {
   } catch {
     b.jump();
   }
+  // Under a roof of ground with the water to its top: the roof dug through to breathe.
+  // Trial 44 (2027-01-01) drowned in a pocket of water under a grass bank, pushed up
+  // against it. Once a block at a time, so a dig started goes on.
+  const roof = { x: Math.floor(p.x), y: Math.floor(p.y + 1.6) + 1, z: Math.floor(p.z) };
+  const key = `${roof.x},${roof.y},${roof.z}`;
+  if (breath && breath.key === key && system.currentTick - breath.at < R.BREAK_MAX_TICKS) return;
+  let top;
+  try {
+    top = b.dimension.getBlock(roof);
+  } catch {
+    return;
+  }
+  if (!top || !R.isEarth(top.typeId) || R.isProtected({ ...roof, dim: b.dimension.id }, protectedPoints(b))) return;
+  breath = { key, at: system.currentTick };
+  b.lookAtBlock?.(roof);
+  b.breakBlock(roof);
 };
+let breath;
 
 const loop = () => {
   try {

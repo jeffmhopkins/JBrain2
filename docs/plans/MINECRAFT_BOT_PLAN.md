@@ -1380,6 +1380,13 @@ sleep in a bed at all.
     short in its mine's tunnel, twelve blocks under the bed. The routine measured home
     flat, so it took that for home, and it failed its sleep (and its hole) there until
     the run stopped. Home now also has to be within `HOME_RISE` of the bed's height.
+  - Trial 43 (slot5, seed 1881250262) made wooden tools, spent a night in a hole and
+    killed three sheep. Then it died four times to mobs over two days, and each death
+    cost it its tools. Trial 44 (slot4, seed 1006534318) died four times on day 1: to the
+    new world's leftover night mobs (the trial start now sets the day a minute before the
+    spawn), and once drowned in a pocket of water under a grass bank, pushed up against
+    it. With its head under water and plain ground (`isEarth`) right over it, it now digs
+    through that roof.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
