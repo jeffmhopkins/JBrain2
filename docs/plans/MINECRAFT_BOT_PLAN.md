@@ -1335,6 +1335,11 @@ sleep in a bed at all.
     first new world (seed 437413341) the world spawn stood at y 320, the build limit. The
     bot, spawned and respawned there with no bed, fell and died three times. A spawn or
     respawn more than 3 over its column's top block is now set down on it.
+  - Thirty-fifth trial (the new world, from nothing): its look for sheep spiraled out
+    about 90 blocks in a day's eight tries, found one sheep in 200 blocks' worth of
+    loaded ground but not within reach, and stopped. A day's tries that run out now
+    wait for nightfall, dig in, and start again the next day, the spiral going on from
+    where it got to, for up to three days before the run stops.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

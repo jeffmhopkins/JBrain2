@@ -23,8 +23,8 @@ test("the clock reads as day, dusk and night", () => {
 
 test("dead respawns, and no home stops", () => {
   assert.equal(r.decide({ dead: true }, state()).verb, "respawn");
-  assert.deepEqual(brief(r.decide(obs({ home: null }), state({ shear_tries: 8 }))).verb, "stop");
-  assert.match(r.decide(obs({ home: null }), state({ shear_tries: 8 })).why, /^the bot has no home: give it a bed, or place it one/);
+  assert.deepEqual(brief(r.decide(obs({ home: null }), state({ shear_tries: 8, sheep_days: 2 }))).verb, "stop");
+  assert.match(r.decide(obs({ home: null }), state({ shear_tries: 8, sheep_days: 2 })).why, /^the bot has no home: give it a bed, or place it one/);
 });
 
 test("by day each mine walks to its own lane and mines away from home", () => {
@@ -678,6 +678,8 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT - 1 } }), st).verb, "wait");
   assert.equal(r.decide(lost({ shears: 1 }, { ...sheep, time: { tick: 2000 + r.SHEAR_WAIT } }), st).verb, "shear");
   st.shear_tries = 8;
+  assert.match(r.decide(lost({ shears: 1 }), st).why, /looks again tomorrow/);
+  st.sheep_days = 2;
   assert.match(r.decide(lost({ shears: 1 }), st).why, /give it a bed.*no wool after 8 shears: no sheep/);
   s = r.decide(lost({ white_wool: 2, black_wool: 1, oak_log: 1 }), st);
   assert.deepEqual(s.args, { item: "oak_planks", count: 4 });
@@ -731,6 +733,19 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
   // The next day clears it.
   r.decide(obs({ home: null, inv: {} }), st);
   assert.equal(r.decide(dark, st).verb, "hole_up");
+});
+
+test("no sheep found in a day's tries: it looks again the next days, then stops", () => {
+  const st = state({ shear_tries: 8 });
+  const lost = (time = DAY) => obs({ home: null, inv: {}, time });
+  assert.match(r.decide(lost(), st).why, /looks again tomorrow/);
+  for (let day = 1; day < r.SHEEP_DAYS; day++) {
+    assert.equal(r.decide(lost(NIGHT), st).verb, "hole_up");
+    // A new day: its tries back.
+    assert.equal(r.decide(lost(), st).verb, "shear");
+    st.shear_tries = 8;
+  }
+  assert.match(r.decide(lost(), st).why, /give it a bed.*no wool after 8/);
 });
 
 test("no home after a death: its things picked up by day before a bed is made", () => {
