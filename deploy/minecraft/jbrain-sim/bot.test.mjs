@@ -984,6 +984,10 @@ test("its head under water, it swims up whatever it's doing", () => {
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:water");
   loops(1);
   assert.ok(bot.jumps > before);
+  sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:kelp_plant");
+  const kelp = bot.jumps;
+  loops(1);
+  assert.ok(bot.jumps > kelp);
   sim.overworld.setBlockAt({ x: 0, y: 65, z: 0 }, "minecraft:air");
   const dry = bot.jumps;
   loops(1);

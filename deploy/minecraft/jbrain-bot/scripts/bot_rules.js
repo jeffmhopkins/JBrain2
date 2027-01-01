@@ -409,7 +409,6 @@ export const JUMP_STALL_MOVE = 0.2;
 const HAZARDS = new Set(["lava", "flowing_lava", "fire", "soul_fire", "magma"]);
 export const isHazard = (id) => HAZARDS.has(bare(id));
 const WATER = /^(flowing_)?water$/;
-export const isWater = (id) => WATER.test(bare(id ?? ""));
 // What a body walks through: air, ground cover and water.
 export const passable = (id) => AIRS.has(bare(id)) || COVER.has(bare(id)) || WATER.test(bare(id));
 // A torch is never stood on: the home's own light its inner corners (routine.js).
@@ -529,6 +528,7 @@ const GRAVITY = /(^|_)(sand|gravel|concrete_powder)$|anvil|pointed_dripstone|sca
 export const falls = (id) => GRAVITY.test(bare(id));
 // Water by another name: plants that only grow in it, and its current.
 const WET = /^(flowing_)?water$|kelp|seagrass|bubble_column|sea_pickle/;
+export const isWet = (id) => WET.test(bare(id ?? ""));
 
 /** Where a step is dug, from foot position `pos` toward `to`: `col`, the next column
  * along the heading's larger axis, and the blocks to clear in order (the headroom over

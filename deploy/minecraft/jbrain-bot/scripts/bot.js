@@ -2465,13 +2465,14 @@ const loadRoutine = () => {
  * Trial 37 (2027-01-01, a new world) drowned twice at one lake, a walk ending in it. */
 const surface = (b) => {
   const p = b.location;
-  let id;
+  let block;
   try {
-    id = b.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y + 1.6), z: Math.floor(p.z) })?.typeId;
+    block = b.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y + 1.6), z: Math.floor(p.z) });
   } catch {
     return;
   }
-  if (R.isWater(id)) b.jump();
+  // Kelp, seagrass and anything waterlogged are water to breathe in, too.
+  if (block && (R.isWet(block.typeId) || block.isWaterlogged)) b.jump();
 };
 
 const loop = () => {
