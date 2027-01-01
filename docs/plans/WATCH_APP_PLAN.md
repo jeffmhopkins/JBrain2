@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W0🟡 W1✅ W2🟡 W3🟡
+> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** W0🟡 W1✅ W2🟡 W3🟡
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -79,7 +79,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   keeps GrowBot's door rules (the room falls at once and rises slowly; an adaptive pause, from the
   watch's own 0.8 s since he likes the speed), measures past a 100 Hz high-pass, and takes its bars
   from a **Mic** setting in Settings, Low, Medium and High (`WatchSettings.Mic`: Low is version 181,
-  Medium the default; it also multiplies what is sent, and rides the report as `mic`). What he adds
+  Medium the default; it also multiplies what is sent, and rides the report as `mic`). Over a room louder than the watch's own quiet mic (a fan, the AC; owner, 2027-01-01: it went in and out unless he cupped the watch) each bar's multiple eases, half as fast in dB as the room rises, down to 1.45 to begin and 1.3 to stay. What he adds
   after the pause, before jerv answers, is taken in: the turn is cut and asked again whole
   (`Ear.more`, `more` in the report). The face says each stage (`Face.kt`): **Listening** (steel
   disc), **Hearing you** (green, from the first frame of a voice, ahead of the decision that

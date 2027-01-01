@@ -173,7 +173,7 @@ class VoiceService : Service() {
             },
         )
         val rescue = Rescue()
-        val cutter = Ear.Cutter(gate = gate, live = rescue.counting(hearing), lift = LIFT)
+        val cutter = Ear.Cutter(gate = gate, live = rescue.counting(hearing), lift = LIFT, room = rooms.recall())
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
@@ -201,6 +201,7 @@ class VoiceService : Service() {
                     peak = maxOf(peak, loudest)
                     frames++
                     cutter.push(samples)
+                    if (frames % 25 == 0) rooms.remember(cutter.room)
                 }
             }
         } catch (e: Exception) {
@@ -293,6 +294,9 @@ class VoiceService : Service() {
     }
 
     private companion object {
+        /** The room this mic last heard, kept for the next listening ([Ear.RoomMemory]). */
+        val rooms = Ear.RoomMemory()
+
         const val PATH = DictateIme.PATH
         const val TYPE = "application/octet-stream"
         const val TIMEOUT_MS = DictateIme.TIMEOUT_MS

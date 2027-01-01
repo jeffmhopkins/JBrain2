@@ -194,6 +194,41 @@ class EndpointerTest {
         assertEquals(Endpointer.HOLD_FRAMES, ep.holdFrames)
     }
 
+    // 2027-01-01: a fan or the AC made the watch go in and out unless he cupped it; the bars, a
+    // fixed multiple of the room, sat right at his voice at arm's length.
+    @Test
+    fun `a voice at arm's length over a fan is heard whole, and the fan alone never begins`() {
+        val fan = { room(320) }
+        val ep = Endpointer()
+        assertTrue(ep.run(List(1500) { fan() }).all { it is Endpointer.Out.Quiet })
+        // His arm's-length voice (~420 RMS) over the fan: about 1.6 times the room, under Medium's
+        // full multiple of 2.
+        // Three seconds of syllables with the short dips between them that speech has.
+        val said = List(150) { if (it % 13 < 10) over(fan(), voice(600.0)) else fan() }
+        val out = ep.run(said + List(80) { fan() })
+        assertEquals(1, out.count { it is Endpointer.Out.Began })
+        assertEquals(listOf(Endpointer.Out.Ended(short = false)), out.filterIsInstance<Endpointer.Out.Ended>())
+        assertTrue(out.indexOfFirst { it is Endpointer.Out.Ended } >= 150)
+    }
+
+    @Test
+    fun `the bars over a loud room ease, and never tighten past the mic setting's own`() {
+        fun bar(mic: WatchSettings.Mic): Double {
+            val ep = Endpointer(mic = mic.levels)
+            ep.run(List(300) { room(320) })
+            return ep.beginBar / ep.roomLevel
+        }
+        // Low stays the strictest; Medium and High meet at the least over a room this loud.
+        assertTrue(bar(WatchSettings.Mic.LOW) > bar(WatchSettings.Mic.MEDIUM) + 0.3)
+        assertTrue(bar(WatchSettings.Mic.MEDIUM) >= bar(WatchSettings.Mic.HIGH) - 1e-9)
+        WatchSettings.Mic.entries.forEach { assertTrue("$it", bar(it) <= it.begin + 1e-9) }
+        // A bar already under the least (a tuned one) is left where it was.
+        val tuned = WatchSettings.Levels(1.2, 1.1, 100.0, 80.0, 2)
+        val ep = Endpointer(mic = tuned)
+        ep.run(List(300) { room(320) })
+        assertEquals(1.2, ep.beginBar / ep.roomLevel, 1e-9)
+    }
+
     // The owner's Low, Medium and High: Low is the watch up to version 181, which wanted the wrist
     // at his face; each step up hears him from further off, and none begins on the room alone.
     @Test

@@ -2,6 +2,7 @@ package com.jbrain.app.dictate
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -36,22 +37,52 @@ object Ear {
     private const val NEAR_VOICE_MS = 2_000L
     // Once open, a phrase hears down to this share of the level that opened it.
     private const val HOLD = 0.5
+    // The voice's level: the 90th percentile of the loud frames, moved ~0.4 dB a frame at most, as
+    // the web app's, so a door slam or someone across the room barely shifts it.
+    private const val VOICE_Q = 0.9
+    private const val VOICE_STEP = 0.05
+
+    /** A room heard this recently is where the next listening starts from ([RoomMemory]). */
+    const val ROOM_KEEP_MS = 5 * 60_000L
 
     /** How hard the mic listens before a sound counts as speech: the web app's `Gate`, with the
      * same three steps, picked in Device settings and handed over by the page ([GateSetting]).
      * Breath or a rustle sent to the box comes back as invented words, so a higher gate sends
      * less: a louder sound, further over the room's own level, held longer. [LOW] is the gate as
      * it first shipped. */
-    enum class Gate(val minLevel: Double, val overRoom: Double, val minVoicedMs: Long) {
-        LOW(0.01, 3.0, 120), // ~-40 dBFS
-        MEDIUM(0.018, 4.0, 250), // ~-35 dBFS
-        HIGH(0.032, 6.0, 400); // ~-30 dBFS
+    enum class Gate(val minLevel: Double, val overRoom: Double, val leastOverRoom: Double, val minVoicedMs: Long) {
+        LOW(0.01, 3.0, 2.0, 120), // ~-40 dBFS
+        MEDIUM(0.018, 4.0, 2.5, 250), // ~-35 dBFS
+        HIGH(0.032, 6.0, 3.5, 400); // ~-30 dBFS
 
         companion object {
             val DEFAULT = MEDIUM
 
             /** The page's name for a level ("low", "medium", "high"); null for anything else. */
             fun named(name: String?): Gate? = entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        }
+    }
+
+    /** What a cutter learned of where it listens, as the gate hears it (lifted): the room's level
+     * and the voice's (0 until one is heard). */
+    data class Room(val floor: Double, val voice: Double)
+
+    /** What the last listening learned, for the next one, as the web app's `rememberRoom`. One per
+     * mic: the keyboard's and the voice service's hear at different levels. From a quiet room's
+     * guess, the first second of every dictation in a loud room opened a phrase of the room itself. */
+    class RoomMemory {
+        private var last: Pair<Room, Long>? = null
+
+        @Synchronized
+        fun remember(room: Room, atMs: Long = System.currentTimeMillis()) {
+            last = room to atMs
+        }
+
+        /** The room last remembered, if within [ROOM_KEEP_MS]. */
+        @Synchronized
+        fun recall(atMs: Long = System.currentTimeMillis()): Room? {
+            val (room, at) = last ?: return null
+            return if (atMs < at || atMs - at > ROOM_KEEP_MS) null else room
         }
     }
 
@@ -68,7 +99,10 @@ object Ear {
     }
 
     /** Cuts a stream of 16 kHz samples (-1..1) into phrases at each pause, with the gate following
-     * the room's own level as the web app's does, so a fan is not an endless phrase.
+     * the room's own level as the web app's does, so a fan is not an endless phrase. The bar to
+     * begin a phrase follows the voice too, as the web app's: halfway (in dB) between the room and
+     * the voice, no higher than [Gate.overRoom] and no lower than [Gate.leastOverRoom], so a voice
+     * only a little over a loud room is still heard. What holds a phrase open is unchanged.
      *
      * [lift] is how much quieter than the browser's this mic is. The web app's gate hears the
      * browser's mic with its automatic gain on; Android's raw voice-recognition source has none,
@@ -79,8 +113,13 @@ object Ear {
         private val gate: Gate = Gate.DEFAULT,
         private val live: Live? = null,
         private val lift: Double = 1.0,
+        room: Room? = null,
     ) {
-        private var floor = gate.minLevel / gate.overRoom
+        private var floor = room?.floor ?: (gate.minLevel / gate.overRoom)
+        private var voice = room?.voice ?: 0.0
+        // The floor as last heard with nobody speaking for a while, which is what is kept: in and
+        // just after a phrase it climbs on the voice on purpose, as the web app's.
+        private var quietFloor = floor
         // The quietest of the first frames, for a lifted mic only: a room louder than the gate's
         // start would otherwise open a phrase of noise at once and hold it.
         private var quietest = Double.MAX_VALUE
@@ -99,6 +138,7 @@ object Ear {
         var level = 0f
             private set
 
+        val room: Room get() = Room(quietFloor, voice)
         val lastVoiceMs: Long get() = max(lastVoice, lastEnd)
         val nowMs: Long get() = clock
 
@@ -129,11 +169,13 @@ object Ear {
                 floor = max(floor, min(quietest, ROOM_CAP / gate.overRoom))
             }
             val opens = max(gate.minLevel, floor * gate.overRoom)
+            val begins = beginsAt()
             val voiced = rms >= opens
             clock += FRAME_MS
             val now = clock
             val open = phrase
-            if (!voiced && open == null) {
+            hearVoice(rms)
+            if (rms < begins && open == null) {
                 // A frame just under the gate (over half of it) soon after speech is most likely a
                 // soft syllable, so it lifts the room only slowly: at the room's own pace, a soft
                 // speaker's gate climbed past their voice until only a peak or two got through
@@ -167,9 +209,10 @@ object Ear {
                 }
                 return if (now - lastVoice >= PHRASE_END_MS || now - phraseStart >= MAX_PHRASE_MS) close(now) else null
             }
+            if (now - lastVoiceMs >= NEAR_VOICE_MS) quietFloor = floor
             preroll.addLast(f)
             while (preroll.size * FRAME_MS > PREROLL_MS) preroll.removeFirst()
-            if (voiced) {
+            if (rms >= begins) {
                 phrase = preroll.toMutableList()
                 live?.began()
                 live?.audio(pcm16(phrase!!))
@@ -179,6 +222,22 @@ object Ear {
                 lastVoice = now
             }
             return null
+        }
+
+        // Halfway, in dB, between the room and the voice; before a voice is heard, the gate as it was.
+        private fun beginsAt(): Double {
+            val over = if (voice > 0 && floor > 0) {
+                min(gate.overRoom, max(gate.leastOverRoom, sqrt(voice / floor)))
+            } else {
+                gate.overRoom
+            }
+            return max(gate.minLevel, floor * over)
+        }
+
+        // Only a sound that could begin a phrase at the lowest bar says anything about the voice.
+        private fun hearVoice(rms: Double) {
+            if (rms < max(gate.minLevel, floor * gate.leastOverRoom)) return
+            voice = if (voice <= 0) rms else voice * exp(if (rms > voice) VOICE_STEP * VOICE_Q else -VOICE_STEP * (1 - VOICE_Q))
         }
 
         private fun close(now: Long): Phrase? {

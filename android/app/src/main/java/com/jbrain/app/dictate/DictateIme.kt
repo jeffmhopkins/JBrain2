@@ -265,7 +265,7 @@ class DictateIme : InputMethodService() {
     }
 
     private fun hear(record: AudioRecord, heardFor: Field) {
-        val cutter = Ear.Cutter(gate = GateSetting.load(this))
+        val cutter = Ear.Cutter(gate = GateSetting.load(this), room = rooms.recall())
         val chunk = ShortArray(Ear.FRAME * 5)
         val me = Thread.currentThread()
         try {
@@ -277,6 +277,7 @@ class DictateIme : InputMethodService() {
                     break
                 }
                 cutter.push(FloatArray(n) { chunk[it] / 32768f }).forEach { send(Heard(it, heardFor)) }
+                rooms.remember(cutter.room)
                 val level = (cutter.level * 100).toInt()
                 main.post { if (state == State.LISTENING) meter.progress = level }
                 if (cutter.nowMs - cutter.lastVoiceMs > Ear.IDLE_OFF_MS) {
@@ -553,6 +554,9 @@ class DictateIme : InputMethodService() {
     }
 
     internal companion object {
+        /** The room this mic last heard, kept for the next listening ([Ear.RoomMemory]). */
+        val rooms = Ear.RoomMemory()
+
         const val PATH = "/api/dictate"
         const val REWRITE = "/api/keyboard/rewrite"
         // The box's own cap (keyboard/rewrite.py MAX_CHARS).

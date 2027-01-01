@@ -160,10 +160,21 @@ class Endpointer(
     }
 
     /** Speech begins this far above the room, and never so low that hiss counts. */
-    private fun startThreshold() = maxOf(floor * mic.begin, mic.minBegin)
+    private fun startThreshold() = maxOf(floor * over(mic.begin, LEAST_BEGIN), mic.minBegin)
 
     /** And goes on while it stays this far above it. */
-    private fun keepThreshold() = maxOf(floor * mic.keep, mic.minKeep)
+    private fun keepThreshold() = maxOf(floor * over(mic.keep, LEAST_KEEP), mic.minKeep)
+
+    /** A bar's multiple over the room. The Mic setting's is for the watch's own quiet room; a room
+     * louder than that (a fan, the AC) does not make the owner louder by as much, so each doubling
+     * of the room past it asks ~3 dB more of him rather than 6, down to [least] (a bar set lower
+     * than that, High's keep or a tuned one, is never raised). With the full
+     * multiple over a fan, his voice at arm's length sat right at the bar and the talk went in and
+     * out (owner, 2027-01-01: *"it doesn't know if it should be listening or not"*; cupping the
+     * watch, which shuts the fan out, fixed it). A steady room barely moves from frame to frame, so
+     * a bar this close over it is still never reached by the room alone. */
+    private fun over(multiple: Double, least: Double): Double =
+        if (floor <= QUIET_ROOM) multiple else maxOf(minOf(multiple, least), multiple * sqrt(QUIET_ROOM / floor))
 
     /** The room's level falls fast to a quieter frame. It follows the room's own small drift up
      * quickly, and anything louder only slowly: a voice under the bar to begin used to be learned as
@@ -200,6 +211,13 @@ class Endpointer(
         private const val DRIFT = 1.25
         private const val SLOW_RISE = 1.003
         private const val HIGH_PASS = 0.96
+        // The watch's own mic with nobody speaking in a quiet room: 150 to 160 (2026-12-24). The
+        // Mic settings' multiples were set over it.
+        private const val QUIET_ROOM = 160.0
+        // The least a bar sits over a loud room: the keep over [DRIFT], so the room's own small
+        // drift never holds a talk open, and the begin a step over the keep.
+        private const val LEAST_KEEP = 1.3
+        private const val LEAST_BEGIN = 1.45
 
         /** GrowBot's adaptive hold, in frames: speech again within 2.5 s of a pause that ended it adds
          * 0.7 s to the next pause, up to 2.8 s; a clean turn takes 0.35 s back off. It starts from
