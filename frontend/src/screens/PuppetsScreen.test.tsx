@@ -1314,6 +1314,8 @@ describe("PuppetsScreen editing a painted puppet", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith(CLAY.id));
     await waitFor(() => expect(screen.queryByText("Modified")).toBeNull());
+    // The stage moves to a puppet that is still there.
+    expect(screen.queryByText("Clay Pete", { selector: ".pup-name" })).toBeNull();
   });
 
   it("renames the puppet a change is to, and its change with it", async () => {
@@ -1331,8 +1333,6 @@ describe("PuppetsScreen editing a painted puppet", () => {
   it("opens a puppet with a change not saved yet as modified", async () => {
     vi.mocked(api.puppets).mockResolvedValue({ puppets: [CLAY, V2], voices: [] });
     render(<PuppetsScreen />);
-    // The first puppet opens modified.
-    expect(await screen.findByText("Modified")).toBeInTheDocument();
     fireEvent.click(await screen.findByText("Clay Pete", { selector: ".pup-th span" }));
     expect(await screen.findByText("Modified")).toBeInTheDocument();
     // A change is not one of today's new drafts.

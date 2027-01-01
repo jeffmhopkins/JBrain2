@@ -226,8 +226,6 @@ export function PuppetsScreen() {
         if (list.names) rememberVoiceNames(list.names);
         setVoices(list.voices);
         setCurrent((c) => c ?? kept[0] ?? null);
-        const opened = kept[0] && list.puppets.find((d) => d.change_of === kept[0]?.id);
-        if (opened) setFresh((f) => f ?? opened);
       },
       (err) => alive.current && setError(errorText(err, "The puppets didn't load.")),
     );
@@ -276,7 +274,9 @@ export function PuppetsScreen() {
     setMoveTo(null);
     setMouthChange("");
     setDeleting(false);
-    setNaming(shown?.name ?? "");
+    // The name is the puppet's, also while a change of it is on stage.
+    const of = fresh?.change_of ? saved.find((x) => x.id === fresh.change_of) : undefined;
+    setNaming(of?.name ?? shown?.name ?? "");
   }, [shown?.id]);
 
   function pick(p: Puppet) {
@@ -537,7 +537,8 @@ export function PuppetsScreen() {
     const known = (id: string | null) => !id || [...saved, ...drafts].some((x) => x.id === id);
     if (freshAsk && (known(freshAsk.from) || !p.change_of)) return freshAsk;
     if (freshAsk && p.change_of) return { ...freshAsk, from: p.change_of };
-    const from = baseOf(p.id);
+    const stored = baseOf(p.id);
+    const from = known(stored) ? stored : (p.change_of ?? null);
     if (!isPainted(p.svg)) return { words: p.prompt || prompt, from, how: "drawing" };
     if (from || !p.prompt) return null;
     return { words: p.prompt, from: null, how: lookOf(p.svg, p.key) };
@@ -702,12 +703,19 @@ export function PuppetsScreen() {
     }
     try {
       replaced(await api.puppetUpdate(p.id, { name: next }));
-      // Its change shows the same name, so the modified puppet on stage says it too.
-      const change = drafts.find((d) => d.change_of === p.id);
-      if (change) replaced(await api.puppetUpdate(change.id, { name: next }));
     } catch (err) {
       setNaming(p.name);
       setError(errorText(err, "That name didn't save."));
+      return;
+    }
+    // Its change shows the same name, so the modified puppet on stage says it too; the puppet
+    // is renamed either way, so a failure here is only the change's.
+    const change = drafts.find((d) => d.change_of === p.id);
+    if (!change) return;
+    try {
+      replaced(await api.puppetUpdate(change.id, { name: next }));
+    } catch (err) {
+      setError(errorText(err, "The puppet was renamed, but its change kept the old name."));
     }
   }
 
@@ -772,7 +780,13 @@ export function PuppetsScreen() {
       setSaved(rest);
       // Its change went with it on the box.
       setDrafts((list) => list.filter((x) => x.id !== p.id && x.change_of !== p.id));
-      if (fresh?.id === p.id || fresh?.change_of === p.id) {
+      if (fresh?.change_of === p.id) {
+        // A modified puppet deleted: its change and it are gone, so the stage moves on.
+        setFresh(null);
+        setFreshAsk(null);
+        if (rest[0]) pick(rest[0]);
+        else setCurrent(null);
+      } else if (fresh?.id === p.id) {
         setFresh(null);
         setFreshAsk(null);
       } else if (current?.id === p.id && rest[0]) {

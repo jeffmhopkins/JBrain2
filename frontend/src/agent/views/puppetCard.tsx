@@ -252,7 +252,11 @@ export function PuppetDraftCard({ data }: { data: Record<string, unknown> }): Re
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        setGone("This drawing is gone: a draft not kept goes a day after it was drawn.");
+        setGone(
+          puppet.change_of
+            ? "This change is gone: it was saved, thrown away or replaced by a newer one."
+            : "This drawing is gone: a draft not kept goes a day after it was drawn.",
+        );
       } else {
         setKeepError("It wasn't kept. Try again.");
       }

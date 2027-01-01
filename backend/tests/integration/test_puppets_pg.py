@@ -165,6 +165,9 @@ async def test_a_change_is_saved_over_its_puppet_or_as_a_new_one(
     hat = replace(_drawn("Pete"), voice="kokoro-af_sky", seed=9)
     made = await repo.add_draft(OWNER, hat, "a red hat", change_of=pup.puppet.key)
     assert made.parent == pup.puppet.key and not made.kept
+    # Under the puppet's name, whatever the redraw called it.
+    renamed = await repo.add_draft(OWNER, _drawn("Sir Pete"), "x", change_of=pup.puppet.key)
+    assert renamed.puppet.name == "Pete"
     # A built-in or a puppet gone meanwhile starts a puppet rather than failing the drawing.
     assert (await repo.add_draft(OWNER, _drawn(), "x", change_of="tom")).parent is None
     gone = "00000000-0000-0000-0000-000000000000"

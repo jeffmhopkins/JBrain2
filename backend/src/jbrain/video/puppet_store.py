@@ -157,6 +157,18 @@ class PuppetRepo:
                 )
             ).one()
             if row.parent is not None:
+                # A change is the puppet modified, under its name: a redraw's model may name it
+                # anew, and the screen names the puppet, not its change.
+                row = (
+                    await s.execute(
+                        text(
+                            "UPDATE app.puppets c SET name = p.name FROM app.puppets p"
+                            " WHERE c.id = cast(:id AS uuid) AND p.id = c.parent_id"
+                            f" RETURNING {', '.join('c.' + c.strip() for c in _COLS.split(','))}"
+                        ),
+                        {"id": row.id},
+                    )
+                ).one()
                 await s.execute(
                     text(
                         "DELETE FROM app.puppets WHERE parent_id = cast(:parent AS uuid)"
