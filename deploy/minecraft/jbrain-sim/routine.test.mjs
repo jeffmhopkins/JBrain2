@@ -922,6 +922,23 @@ test("wool and no trees: the day's legs spent, it digs in and looks again tomorr
   assert.match(r.decide(obs({ home: null, inv: { white_wool: 3 } }), st).why, /no trees after 16 walks/);
 });
 
+test("a hole refused for want of a cover: dirt first, then the hole again", () => {
+  const st = state({ shear_tries: 8 });
+  const dark = (inv = {}) => r.decide(obs({ home: null, inv, time: NIGHT }), st);
+  const hole = dark();
+  r.learn(hole, { status: "refused", why: "needs a plain block (cobblestone, dirt) to cover the hole with" }, st);
+  const dig = dark();
+  assert.deepEqual([dig.verb, dig.args], ["collect", { block: "dirt", count: 2 }]);
+  r.learn(dig, { status: "failed", outcome: "none in reach" }, st);
+  const grass = dark();
+  assert.deepEqual([grass.verb, grass.args.block], ["collect", "grass_block"]);
+  r.learn(grass, { status: "done", picked: { dirt: 2 } }, st);
+  assert.equal(st.cover_need, false);
+  // The walk on to the next spot, then its hole.
+  assert.equal(dark({ dirt: 2 }).verb, "go_to");
+  assert.equal(dark({ dirt: 2 }).verb, "hole_up");
+});
+
 test("a homeless night's spots: each walk on is further than the last", () => {
   const st = state({ shear_tries: 8 });
   const dark = () => r.decide(obs({ home: null, inv: {}, time: NIGHT }), st);
