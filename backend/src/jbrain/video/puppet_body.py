@@ -158,8 +158,9 @@ FACE_HELD_PX = 120
 # 768 by 1024 picture), so resized back its picture sits a pixel or so off, and the 9B redraws a
 # face's fine lines a pixel differently. Compared pixel for pixel, that threw away the 9B's
 # wave, explain and point three times each as "moved the face" on the box (2027-01-01) with the
-# face unchanged. Each pose pixel is held to the nearest match within this reach instead, so a
-# line drawn where the body has none still counts, however thin.
+# face unchanged. Each pixel is held to its nearest match within this reach instead: on the box's
+# own poses of a test figure the most any kept face then counted was 15 pixels, where the same
+# textured face moved by 3 counted over 600.
 FACE_REACH_PX = 2
 # A pose's changes grow this far and are feathered this much into the body's own pixels, its
 # box has this much room around them, and fewer than this many changed pixels mean the edit
@@ -298,20 +299,30 @@ def in_body(frame: Box, box: Box) -> Box:
 
 
 def face_moved(body: Image.Image, pose: Image.Image, face: Box) -> bool:
-    """Whether the pose changed the face the mouths lie on: pixels of the pose's face with no
-    match in the body's within FACE_REACH_PX."""
-    seen = pose.crop(_t(face)).convert("RGB")
+    """Whether the pose changed the face the mouths lie on: pixels of either face with no match
+    in the other's within FACE_REACH_PX. Both ways, so a line painted over counts as much as a
+    line painted anew."""
+    a, b = body.convert("RGB"), pose.convert("RGB")
+    changed = ImageChops.lighter(_unmatched(a, b, face), _unmatched(b, a, face))
+    cut = [0] * (pp.DIFF_LEVEL + 1) + [255] * (255 - pp.DIFF_LEVEL)
+    held = changed.point(cut).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
+    return held.histogram()[255] > FACE_HELD_PX
+
+
+def _unmatched(ours: Image.Image, theirs: Image.Image, face: Box) -> Image.Image:
+    """How far each pixel of `theirs` inside `face` is from its nearest match in `ours`, within
+    FACE_REACH_PX, by the channel that differs most. A slide past the picture's edge reads black
+    there; the unslid match is always among them, so that never adds a change."""
+    seen = theirs.crop(_t(face))
     near: Image.Image | None = None
     for dx in range(-FACE_REACH_PX, FACE_REACH_PX + 1):
         for dy in range(-FACE_REACH_PX, FACE_REACH_PX + 1):
             at = (face.x1 + dx, face.y1 + dy, face.x2 + dx, face.y2 + dy)
-            r, g, b = ImageChops.difference(body.crop(at).convert("RGB"), seen).split()
+            r, g, b = ImageChops.difference(ours.crop(at), seen).split()
             off = ImageChops.lighter(ImageChops.lighter(r, g), b)
             near = off if near is None else ImageChops.darker(near, off)
     assert near is not None
-    cut = [0] * (pp.DIFF_LEVEL + 1) + [255] * (255 - pp.DIFF_LEVEL)
-    changed = near.point(cut).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
-    return changed.histogram()[255] > FACE_HELD_PX
+    return near
 
 
 def _t(box: Box) -> tuple[int, int, int, int]:

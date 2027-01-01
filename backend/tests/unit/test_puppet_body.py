@@ -577,6 +577,12 @@ def test_a_face_a_pixel_off_is_held_but_a_moved_or_redrawn_one_is_not() -> None:
     clay = Image.merge("RGB", (grain, grain, grain))
     slid = clay.transform(clay.size, Image.Transform.AFFINE, (1, 0, -2, 0, 1, -1))
     assert not pb.face_moved(clay, slid, face)
+    # Moved by 3, the textured face no longer lines up; and a face whose lines were painted over
+    # counts as changed, though every pixel of it matches the skin beside a line.
+    moved = clay.transform(clay.size, Image.Transform.AFFINE, (1, 0, -3, 0, 1, -3))
+    assert pb.face_moved(clay, moved, face)
+    bare = Image.new("RGB", body.size, (230, 190, 160))
+    assert pb.face_moved(body, bare, face)
 
 
 async def test_arms_are_painted_on_who_the_face_reads_as() -> None:
