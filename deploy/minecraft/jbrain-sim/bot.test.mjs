@@ -2049,6 +2049,18 @@ test("home_wall rings the bed with cobblestone round its inside, then shuts and 
   assert.ok(bot.moves.some((m) => Math.abs(m.x - 0.5) < 0.6 && m.z > 4), JSON.stringify(bot.moves));
   assert.equal(across(bot.moves), false, JSON.stringify(bot.moves));
   assert.ok(Math.max(Math.abs(bot.location.x - 0.5), Math.abs(bot.location.z - 0.5)) < 3, "back inside");
+  // A log past the north wall: collected by the south gate, not walked into the wall.
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -8 }, "minecraft:oak_log");
+  bot.moves = [];
+  protectNone();
+  send({ op: "collect", id: "log", block: "oak_log", count: 1 });
+  for (let i = 0; i < 300 && !final("log"); i++) loops(1);
+  assert.equal(final("log").broken, 1, JSON.stringify(final("log")));
+  assert.ok(bot.moves.some((m) => Math.abs(m.x - 0.5) < 0.6 && m.z > 4), JSON.stringify(bot.moves));
+  assert.equal(across(bot.moves), false, JSON.stringify(bot.moves));
+  send({ op: "go_to", id: "in2", to: { x: 0.5, z: 0.5 } });
+  for (let i = 0; i < 200 && !final("in2"); i++) loops(1);
+  assert.equal(final("in2").status, "done", JSON.stringify(final("in2")));
   // A close cut after its first block: that stub is its own, and the gate reads shut.
   bot.placesNothingAt = new Set(["0,65,3"]);
   protectNone();
