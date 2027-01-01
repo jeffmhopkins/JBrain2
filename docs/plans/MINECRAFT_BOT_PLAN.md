@@ -1394,6 +1394,9 @@ sleep in a bed at all.
     then. On night 2, all its hole spots were refused on sand and ice ("a strip mine digs
     only stone, dirt and ores"), and the run stopped. A hole now also digs `HOLE_SOFT`: a
     desert's or snowfield's ground, never ice.
+  - Trial 46 (slot4, seed 1892221077) had all four hole spots refused in a wood on its
+    first night (leaves over, a cave, water), and the run stopped. It now tries
+    `HOLE_SPOTS` 8, turning all four ways, each spot up to 32 blocks on.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

@@ -534,7 +534,9 @@ const restStep = (obs, st, tick, atHome, goHome) => {
 
 const SHEAR_TRIES = 8;
 // A homeless night's holes: tried this many spots, each HOLE_STEP on from the last.
-export const HOLE_SPOTS = 4;
+// Eight: trial 46 (2027-01-01) had four refused in a wood (leaves over, a cave, water)
+// and the run stopped at nightfall.
+export const HOLE_SPOTS = 8;
 const HOLE_STEP = 8;
 // Tries that got wool, spared from the count: a bed wants three, so past six something
 // (an observation that left its wool out) is wrong, and they count again.
@@ -735,10 +737,10 @@ export const decide = (obs, st, windingDown = false) => {
       const pos = obs.pos ?? {};
       if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
         st.homeless_moved = st.homeless_holes;
-        const [dx, dz] = [[1, 0], [0, 1], [-1, 0]][(st.homeless_holes - 1) % 3];
-        // Each spot further on: trial 39 (2027-01-01) floated in a lake, and 8 blocks on was
-        // still water every time.
-        const far = HOLE_STEP * st.homeless_holes;
+        const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][(st.homeless_holes - 1) % 4];
+        // Each spot further on, to 32: trial 39 (2027-01-01) floated in a lake, and 8 blocks
+        // on was still water every time.
+        const far = HOLE_STEP * Math.min(st.homeless_holes, 4);
         return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { homeless: true });
       }
       return step("hole_up", {}, { homeless: true });
