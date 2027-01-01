@@ -1372,8 +1372,9 @@ sleep in a bed at all.
     read. The looks now go on `SET_DOWN_GAP` ticks apart for about ten seconds, as long
     as a buried body lasts at full health. Its night stopped the run too: all four hole
     spots on its hillside were refused ("no side to dig a way out"), as the stair out
-    wanted open air over every step. A side whose stair air is plain earth or rock, with
-    nothing over it that falls, is now taken when no open side is, and that air is dug out
+    wanted open air over every step. A side whose stair air is earth, topsoil or rock (never cobblestone), with
+    nothing over it that falls, is now taken when no open side is and no wall of its own
+    stands about, and that air is dug out
     first, from the ground.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,

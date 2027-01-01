@@ -1011,6 +1011,14 @@ test("a hole is three down under the bot, covered at the top, with a stair out t
   assert.equal(cut.coverOn.face, "South");
   assert.deepEqual(cut.clear, [{ x: 0, y: 65, z: -2 }, { x: 0, y: 65, z: -3 }, { x: 0, y: 64, z: -2 }, { x: 0, y: 64, z: -3 }]);
   assert.deepEqual(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, (l) => (l.y <= 63 ? "minecraft:dirt" : "minecraft:air")).clear, []);
+  // Its surface grass, as a real slope's is: dug out the same.
+  hill.set("0,65,-3", "minecraft:grass_block");
+  assert.equal(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope).clear.length, 4);
+  // Never with a wall of its own about, nor through cobblestone.
+  assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope, { slope: false }).refuse, /no side/);
+  hill.set("0,65,-2", "minecraft:cobblestone");
+  assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope).refuse, /no side/);
+  hill.delete("0,65,-2");
   hill.set("0,66,-3", "minecraft:gravel");
   assert.match(r.holePlan({ x: 0.5, y: 64, z: 0.5 }, slope).refuse, /no side/);
   assert.equal(r.holeDaylight(200), false);

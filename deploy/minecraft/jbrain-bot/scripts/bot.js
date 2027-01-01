@@ -937,7 +937,9 @@ const holeUpTask = (b, tick) => {
   } else {
     // Out of the last hole some other way (a walk, a flee): its record is no use.
     hole = undefined;
-    plan = R.holePlan(p, idAt);
+    // A hillside's stair dug out only with no wall of its own about: near the bed its far
+    // steps are the wall's ring, and a gap there lets the night in.
+    plan = R.holePlan(p, idAt, { slope: !wallRecord() });
     if (plan.refuse) return no("refuse", plan.refuse);
     // The shaft's own dirt or stone, once dug, is a cover too.
     const plain = (id) => R.FILL.has(String(id).replace(/^minecraft:/, "")) || /grass_block$/.test(String(id));

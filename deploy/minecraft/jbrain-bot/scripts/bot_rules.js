@@ -824,6 +824,9 @@ export const wayOutFrom = (spots, pos) => {
 };
 const center = (s) => ({ x: s.x + 0.5, y: s.y, z: s.z + 0.5 });
 
+// A hillside's surface, dug out of a hole's stair as rock is.
+const TOPSOIL = /(^|_)(grass_block|podzol|mycelium|moss_block|mud|snow_block|dirt_path|rooted_dirt|coarse_dirt|sand|red_sand)$/;
+
 // hole_up (§B2b): a night out of bed spent three blocks down a shaft under a cover block
 // (the box, 2026-12-30: mobs about the home all night stopped the sleep and killed the bot
 // four times). Out once the sun is well up, by a stair of three steps dug to one side.
@@ -841,7 +844,7 @@ export const holeDaylight = (t) => t >= HOLE_OUT_TICKS && t < 11000;
  * out to the first side whose three steps stand on solid blocks under open air. Each block
  * dug has open air (or a dug block) over it, so nothing on top (a bed, a chest) falls.
  * { shaft, bottom, cover, coverOn: { at, face }, out: { dig, steps } } or { refuse }. */
-export const holePlan = (start, idAt) => {
+export const holePlan = (start, idAt, { slope = true } = {}) => {
   const x = Math.floor(start.x);
   const z = Math.floor(start.z);
   const g = Math.floor(start.y + 0.01) - 1;
@@ -858,8 +861,9 @@ export const holePlan = (start, idAt) => {
   // A side with open air over its stair first; on a slope (trial 41, 2027-01-01: every
   // spot on a hillside refused), one whose air is plain earth or rock, dug out before the
   // shaft, with nothing over it that would fall in.
-  const clearable = (l) => open(l) || (ROCK.test(bare(idAt(l))) && !falls(idAt(l)) && !falls(idAt({ ...l, y: l.y + 1 })));
-  for (const fits of [open, clearable]) {
+  const earth = (id) => (ROCK.test(bare(id)) || TOPSOIL.test(bare(id))) && !/cobble/.test(bare(id));
+  const clearable = (l) => open(l) || (earth(idAt(l)) && !falls(idAt(l)) && !falls(idAt({ ...l, y: l.y + 1 })));
+  for (const fits of slope ? [open, clearable] : [open]) {
     for (const [dir, [dx, dz]] of Object.entries(STRIP_DIRS)) {
       const n = (k, y) => at(dx * k, y, dz * k);
       // Each step's floor solid, the ground block the cover goes against solid, and the
