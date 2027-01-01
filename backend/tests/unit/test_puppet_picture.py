@@ -1249,13 +1249,17 @@ async def test_a_rig_carries_its_look_and_an_older_one_is_read_for_it() -> None:
     old = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", comic)
     assert pp.look_of(old) is None
     face = pp.parts_of(old).face
-    assert await pp.look_for(_Vision('{"look": "comic"}'), old, face, local_only=True) is pp.COMIC
-    assert await pp.look_for(_Vision('{"look": "oil"}'), old, face, local_only=True) is pp.CLAY
-    assert await pp.look_for(_Vision("no"), old, face, local_only=True) is pp.CLAY
-    assert await pp.look_for(_Vision(fails=True), old, face, local_only=True) is pp.CLAY
-    assert await pp.look_for(_Vision(), comic, face, local_only=True) is pp.COMIC
+    assert (
+        await pp.look_for(_router_of('{"look": "comic"}'), old, face, local_only=True) is pp.COMIC
+    )
+    assert await pp.look_for(_router_of('{"look": "oil"}'), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_router_of("no"), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_router_of(fails=True), old, face, local_only=True) is pp.CLAY
+    assert await pp.look_for(_router_of(), comic, face, local_only=True) is pp.COMIC
     felt = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", await _painted(pp.FELT))
-    assert await pp.look_for(_Vision('{"look": "comic"}'), felt, face, local_only=True) is pp.FELT
+    assert (
+        await pp.look_for(_router_of('{"look": "comic"}'), felt, face, local_only=True) is pp.FELT
+    )
 
 
 def test_no_painting_prompt_names_a_feature_a_face_may_lack() -> None:
@@ -1279,11 +1283,16 @@ def test_no_painting_prompt_names_a_feature_a_face_may_lack() -> None:
 
 async def test_a_repainted_puppet_keeps_its_look() -> None:
     comic = await _painted(pp.COMIC)
-    whole = await pp.repaint(_Render(), _Vision(), comic, "bigger ears", say=_quiet)
-    one = await pp.repaint(_Render(), _Vision(), comic, "wider", mouth="ah", say=_quiet)
+    whole = await pp.repaint(_Render(), _router_of(), comic, "bigger ears", say=_quiet)
+    one = await pp.repaint(_Render(), _router_of(), comic, "wider", mouth="ah", say=_quiet)
     assert pp.look_of(whole) is pp.COMIC and pp.look_of(one) is pp.COMIC
     old = re.sub(r'<g id="look-[a-z]+"(?:/>|></g>)', "", comic)
     read = await pp.repaint(
-        _Render(), _Vision('{"look": "cartoon"}'), old, "x", mouth="ah", say=_quiet
+        _Render(), _router_of('{"look": "cartoon"}'), old, "x", mouth="ah", say=_quiet
     )
     assert pp.look_of(read) is pp.CARTOON
+
+
+def _router_of(text: str = "", **kw: Any) -> Any:
+    """The vision fake, typed as the router a function wants."""
+    return _Vision(text, **kw)
