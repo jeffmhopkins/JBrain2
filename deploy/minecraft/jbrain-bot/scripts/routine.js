@@ -538,6 +538,8 @@ const HOLE_STEP = 8;
 const SHEAR_GOT_MAX = 6;
 // Days it looks for sheep before the run stops for want of a bed.
 export const SHEEP_DAYS = 3;
+// Planks a bed (3) and a table (4) take, a log making 4.
+const BED_WOOD = 7;
 // None to shear near (all shorn, trial 23 on the box 2026-12-31: two shears gave two wool,
 // then four tries in a row found none): a minute's wait, as a shorn sheep grows its wool
 // back eating grass, before the next.
@@ -614,6 +616,12 @@ const settleStep = (obs, st, windingDown = false) => {
     // By day only, and never as the run winds down: a night out of holes stops.
     const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
     if (day && !windingDown && st.shear_tries >= SHEAR_TRIES && st.sheep_days < SHEEP_DAYS - 1) {
+      // The day's spare hours on what the bed and its table take: trial 36 (2027-01-01)
+      // stood a whole day waiting for the next look, with no wood for either.
+      const inv = obs.inv ?? {};
+      const wood = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0) + 4 * (inv[`${w}_log`] ?? 0), 0);
+      const look = WOODS.find((w) => !st.wood_tried.includes(w));
+      if (wood < BED_WOOD && look) return step("collect", { block: `${look}_log`, count: 2 }, { bedmake: true, wood: true });
       return step("wait", {}, { why: "no sheep found today: it digs in at nightfall and looks again tomorrow" });
     }
     const sheared = st.shear_tries ? ` (no wool after ${st.shear_tries} shears: ${st.shear_why})` : "";
