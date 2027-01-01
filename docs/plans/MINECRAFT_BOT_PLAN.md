@@ -1322,6 +1322,10 @@ sleep in a bed at all.
   - Thirty-first trial: no sheep were left near its old home, and its look for them walked
     the same 32-block square round and round. Each leg of the look is now longer by 32
     every other leg, a spiral out.
+  - Thirty-third trial (started by sheep in a ravine at dusk): its hole was refused ("no
+    side to dig a way out"), so it hunted sheep in the dark and died four times. A homeless
+    bot with no bed now stops at dusk and digs in at nightfall. A refused hole moves it 8
+    blocks and tries again, up to four spots a night, none of them counted as a fault.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

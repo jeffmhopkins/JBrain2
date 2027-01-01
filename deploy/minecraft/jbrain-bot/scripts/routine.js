@@ -173,10 +173,11 @@ export const freshState = () => ({
   shear_from: null,
   shear_roams: 0,
   // A homeless bot's own table, once set down ([x, y, z]); whether setting it down
-  // failed this run; whether tonight's hole failed.
+  // failed this run; tonight's holes that failed, and the spots moved to for them.
   bm_table: null,
   bm_failed: false,
-  homeless_hole_tried: false,
+  homeless_holes: 0,
+  homeless_moved: 0,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
   // ran out without healing.
@@ -526,6 +527,9 @@ const restStep = (obs, st, tick, atHome, goHome) => {
 };
 
 const SHEAR_TRIES = 8;
+// A homeless night's holes: tried this many spots, each HOLE_STEP on from the last.
+export const HOLE_SPOTS = 4;
+const HOLE_STEP = 8;
 // Tries that got wool, spared from the count: a bed wants three, so past six something
 // (an observation that left its wool out) is wrong, and they count again.
 const SHEAR_GOT_MAX = 6;
@@ -635,9 +639,25 @@ export const decide = (obs, st, windingDown = false) => {
     st.recover = false;
     // No bed to put down, at night: dug in till sunup, not out making one in the dark.
     const night = phase(int(obs.time?.tick ?? 0) || 0);
-    if (night === "day") st.homeless_hole_tried = false;
+    if (night === "day") {
+      st.homeless_holes = 0;
+      st.homeless_moved = 0;
+    }
     const hasBed = Object.keys(obs.inv ?? {}).some((id) => isHomeBedId(id));
-    if (night === "night" && !hasBed && !windingDown && !st.homeless_hole_tried) return step("hole_up", {}, { homeless: true });
+    // A few spots tried: trial 33 (2027-01-01) was refused its hole in a ravine, hunted
+    // sheep in the dark instead, and died four times. At dusk it stops and waits: a hole
+    // dug then runs out its time before sunup.
+    const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
+    if (night === "dusk" && holing) return step("wait", {}, { why: "dusk with no home: it digs in at nightfall" });
+    if (night === "night" && holing) {
+      const pos = obs.pos ?? {};
+      if (st.homeless_holes > 0 && st.homeless_moved < st.homeless_holes && pos.x !== undefined) {
+        st.homeless_moved = st.homeless_holes;
+        const [dx, dz] = [[1, 0], [0, 1], [-1, 0]][(st.homeless_holes - 1) % 3];
+        return step("go_to", { x: pos.x + dx * HOLE_STEP, z: pos.z + dz * HOLE_STEP }, { homeless: true });
+      }
+      return step("hole_up", {}, { homeless: true });
+    }
     return settleStep(obs, st);
   }
   if (st.home && dist({ x: home[0], y: home[1], z: home[2] }, st.home) > HOME_MOVED) {
@@ -844,7 +864,12 @@ export const learn = (s, answer, st) => {
     if (s.verb === "craft" || status !== "done") st.upgrade_tried = true;
     return;
   }
-  if (s.homeless && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) st.homeless_hole_tried = true;
+  if (s.homeless && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    // A spot that won't take a hole, or a walk to the next that fell short, is the next
+    // spot tried, never a fault: three of them stopped the run short of the fourth.
+    if (s.verb === "hole_up") st.homeless_holes += 1;
+    return;
+  }
   if (s.station && s.verb === "place" && !outcome.startsWith("interrupted:")) {
     if (outcome.startsWith("busy with")) {
       st.pause = true;
