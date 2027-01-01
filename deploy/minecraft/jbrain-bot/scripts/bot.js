@@ -2819,7 +2819,9 @@ const ops = {
     areaRetryAt = system.currentTick + 1;
     wayOut = undefined;
     hole = undefined;
-    if (!q.at && !bed) setDownSoon();
+    // By the bed or, its ground unloaded, at the world's spawn: checked either way, as a
+    // body on the ground is never moved.
+    if (!q.at) setDownSoon();
     const fields = { entity: bot.id, at: where, restored };
     if (spawn !== undefined) fields.spawn = spawn;
     if (left) fields.removed = left;
