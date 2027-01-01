@@ -21,6 +21,11 @@ export const CHEST_SLOTS = 27;
 // shear: a sheep this close is looked for, sheared from this near, and its wool picked up
 // for this long after; the whole verb gives up after SHEAR_TICKS.
 export const SHEAR_RANGE = 16;
+// How far off a sheep is seen, and looked for by the shear (chased from there): the
+// protected window's own reach, where a sheep may still be taken.
+export const SHEEP_SIGHT = 40;
+// How often a leg out to sheep looks about.
+export const SIGHT_TICKS = 20;
 export const SHEAR_REACH = 2.5;
 export const SHEAR_PICKUP_TICKS = 3 * 20;
 export const SHEAR_TICKS = 30 * 20;
