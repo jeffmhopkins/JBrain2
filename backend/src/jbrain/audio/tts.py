@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import httpx
 import structlog
 
+from jbrain.audio import speech_calls
 from jbrain.audio import voice_clones as vc
 
 if TYPE_CHECKING:
@@ -42,8 +43,15 @@ async def speak_wav(
     if not base:
         raise SpeechUnavailable("this box has no speech service configured")
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, transport=transport) as http:
+        async with (
+            speech_calls.speaking(params.get("voice", ""), params.get("text", "")) as call,
+            httpx.AsyncClient(timeout=timeout_s, transport=transport) as http,
+        ):
             resp = await http.get(f"{base}/tts", params=params)
+            # Said here, not by raise_for_status inside the block: its message quotes the
+            # URL, and the URL carries the words the row must never keep.
+            if call is not None and resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         raise SpeechUnavailable(f"the speech service failed: {type(exc).__name__}") from None

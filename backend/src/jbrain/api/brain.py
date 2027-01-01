@@ -23,7 +23,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import re
+import sys
 from collections.abc import AsyncIterator
 from typing import Annotated, Any, cast
 
@@ -38,6 +40,7 @@ from starlette.background import BackgroundTask
 from jbrain import voice_describe
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import SessionMakerDep, ctx_for
+from jbrain.audio import speech_calls
 from jbrain.audio import voice_clones as vc
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
@@ -221,10 +224,15 @@ async def brain_tts(
     params.update(_effects(lead, trail, pitch, chorus, robot))
     if stream:
         params["stream"] = "1"
-        return await relay_audio(voice, "GET", f"{base}/tts", params=params)
+        return await relay_audio(voice, "GET", f"{base}/tts", params=params, words=clipped)
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with (
+            speech_calls.speaking(voice, clipped) as call,
+            httpx.AsyncClient(timeout=30.0) as client,
+        ):
             resp = await client.get(f"{base}/tts", params=params)
+            if call is not None and resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
     except httpx.HTTPError as exc:
         # A silent failure here makes the PWA fall back to the device's native voice, so
         # log the reason — pair with the box's own `[tts]` line to place the failure.
@@ -278,7 +286,7 @@ async def _clone_tts(
     if effects.get("stream") == "1":
         body = vc.clone_body(words, reference, npu=npu, params=effects)
         return await relay_audio(
-            "clone", "POST", f"{_brain_base(request)}/tts/clone", json_body=body
+            "clone", "POST", f"{_brain_base(request)}/tts/clone", json_body=body, words=words
         )
     try:
         resp = await vc.render_clone(
@@ -308,28 +316,41 @@ async def relay_audio(
     *,
     params: dict[str, str] | None = None,
     json_body: dict[str, object] | None = None,
+    words: str = "",
 ) -> Response:
     """tts-stt's answer relayed as it arrives: a streamed Qwen3 render's frames reach the player
     while the box is still writing the rest. The status is judged before any audio is sent, so a
-    failed start is still a 503 or 502 the PWA falls back on."""
+    failed start is still a 503 or 502 the PWA falls back on. A Qwen3 clip is on Box vitals
+    (`speech_calls`) from the request until the relay closes."""
     # The read timeout is per chunk: a render that stalls this long between frames is dead.
     client = httpx.AsyncClient(timeout=httpx.Timeout(30.0))
+    listed = contextlib.AsyncExitStack()
+    call = await listed.enter_async_context(
+        speech_calls.speaking(vc.CLONE_PREFIX if voice == "clone" else voice, words)
+    )
     try:
         upstream = await client.send(
             client.build_request(method, url, params=params, json=json_body), stream=True
         )
     except httpx.HTTPError as exc:
         await client.aclose()
+        if call is not None:
+            call.failed(type(exc).__name__)
+        await listed.aclose()
         log.warning("brain_tts.unreachable", voice=voice, error=type(exc).__name__)
         raise HTTPException(status_code=503, detail="tts service unreachable") from exc
     except BaseException:
         # Canceled while waiting on the first frames (the player skipped): free the client.
         with anyio.CancelScope(shield=True):
             await client.aclose()
+            await listed.__aexit__(*sys.exc_info())
         raise
     if upstream.status_code != 200:
         await upstream.aclose()
         await client.aclose()
+        if call is not None:
+            call.failed(f"tts-stt answered {upstream.status_code}")
+        await listed.aclose()
         log.warning("brain_tts.upstream_failed", voice=voice, status=upstream.status_code)
         raise HTTPException(status_code=502, detail="tts failed")
 
@@ -338,6 +359,7 @@ async def relay_audio(
         with anyio.CancelScope(shield=True):
             await upstream.aclose()
             await client.aclose()
+            await listed.aclose()
 
     async def frames() -> AsyncIterator[bytes]:
         try:

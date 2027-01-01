@@ -43,6 +43,7 @@ from jbrain.api.brain import (
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.settings import SettingsPatch, VoiceSoundIn, apply_read_aloud
 from jbrain.audio import levels as lv
+from jbrain.audio import speech_calls
 from jbrain.audio import voice_clones as vc
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
@@ -206,7 +207,10 @@ async def tts_probe(
     started = time.monotonic()
     first_audio: float | None = None
     try:
-        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client:
+        async with (
+            speech_calls.speaking(body.voice, body.text),
+            httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as client,
+        ):
             if clone is not None and reference is not None:
                 req = client.build_request(
                     "POST",

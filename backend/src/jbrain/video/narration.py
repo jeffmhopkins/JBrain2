@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import structlog
 
+from jbrain.audio import speech_calls
 from jbrain.audio import voice_clones as vc
 from jbrain.video import gesture_tags
 from jbrain.video.audio_data import DOWNBEAT_TRUST
@@ -95,8 +96,13 @@ def _fetcher(tts_url: str) -> TtsFetch:
 
     async def fetch(params: dict[str, str]) -> bytes:
         started = time.monotonic()
-        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as http:
+        async with (
+            speech_calls.speaking(params.get("voice", ""), params.get("text", "")) as call,
+            httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as http,
+        ):
             resp = await http.get(f"{base}/tts", params=params)
+            if call is not None and resp.status_code != 200:
+                call.failed(f"tts-stt answered {resp.status_code}")
         resp.raise_for_status()
         # The service's own phase times beside the round trip, so a slow narration says
         # whether Kokoro, the text cleanup, the voice effects or the wait for a session cost it.

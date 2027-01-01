@@ -1215,6 +1215,29 @@ describe("every model call", () => {
     expect(screen.queryByText("Where the time went")).not.toBeInTheDocument();
   });
 
+  it("lists a Qwen3 voice speaking by its length and voice, never its words", async () => {
+    const speaking = call({
+      caller: "speech",
+      who: "",
+      label: "Qwen3 speech",
+      kind: "Qwen3 speech",
+      model: "qwen3-tts",
+      activity: "chat",
+      purpose: "",
+      detail: "412 characters · ryan",
+    });
+    opsVitalsCalls.mockResolvedValue(calls({ running: [speaking] }));
+    const { unmount } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+    expect(await screen.findByText("Qwen3 speech")).toBeInTheDocument();
+    expect(screen.getByText("speaking…")).toBeInTheDocument();
+    expect(screen.getByText("412 characters · ryan")).toBeInTheDocument();
+    unmount();
+
+    render(<VitalsScreen selectedTurnId={`call:${speaking.id}`} onSelectTurn={vi.fn()} />);
+    expect(await screen.findByText(/The words are not kept/)).toBeInTheDocument();
+    expect(screen.queryByText("Where the time went")).not.toBeInTheDocument();
+  });
+
   it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
     // The owner, 2026-12-18: the list's one line tells what is active; the call's page is
     // where the writing is read, so it wraps like a chat reply and keeps four lines.
