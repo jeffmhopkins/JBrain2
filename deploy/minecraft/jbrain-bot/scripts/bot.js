@@ -2474,7 +2474,14 @@ const surface = (b) => {
   // Kelp, seagrass and anything waterlogged are water to breathe in, too. A push up, not
   // a jump: on the box a simulated player's jump() does nothing in water (it answers
   // false and sinks), and trial 38 (2027-01-01) drowned three times with it.
-  if (block && (R.isWet(block.typeId) || block.isWaterlogged)) b.applyImpulse({ x: 0, y: R.SWIM_LIFT, z: 0 });
+  if (!block || !(R.isWet(block.typeId) || block.isWaterlogged)) return;
+  // Some builds refuse an impulse on a player: a jump then, rather than failing the
+  // verb that is walking it out.
+  try {
+    b.applyImpulse({ x: 0, y: R.SWIM_LIFT, z: 0 });
+  } catch {
+    b.jump();
+  }
 };
 
 const loop = () => {
