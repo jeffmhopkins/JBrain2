@@ -1043,6 +1043,7 @@ async def _regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> 
     # read can re-stamp that with an older value inside this coroutine's awaits, and the file
     # would then name a different model from the one about to load.
     gufo = await store.llm_local_gufo_model(queue.SYSTEM_CTX)
+    build = await store.llm_local_gufo_build(queue.SYSTEM_CTX)
     path = Path(settings.local_models_dir or ".") / engines.CONFIG_FILE[engine]
     before_text = path.read_text() if path.exists() else None
     _try_regenerate(
@@ -1052,6 +1053,7 @@ async def _regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> 
         extra,
         engine=engine,
         gufo_model=gufo,
+        gufo_build=build,
     )
     after_text = path.read_text() if path.exists() else None
 
@@ -1137,6 +1139,7 @@ def _try_regenerate(
     *,
     engine: engines.Engine,
     gufo_model: str | None = None,
+    gufo_build: engines.GufoBuild | None = None,
 ) -> None:
     """Re-stamp `engine`'s llama-swap config with the current per-model windows AND slot counts
     so the gateway (run with --watch-config) reloads at the configured `-c`/`-np`. Every model is a
@@ -1156,6 +1159,7 @@ def _try_regenerate(
             engine=engine,
             rejected=rejected,
             gufo_model=gufo_model,
+            gufo_build=gufo_build,
         )
         # Written, but a model's stored flags were dropped: say which and why on the settings
         # screen (and in the log), rather than letting it serve without them silently.
@@ -1240,6 +1244,7 @@ async def reconcile_gateway_config(
     extra_args: Mapping[str, Sequence[str]] | None = None,
     engine: engines.Engine = engines.DEFAULT_ENGINE,
     gufo_model: str | None = None,
+    gufo_build: engines.GufoBuild | None = None,
 ) -> bool:
     """Re-stamp Gufo's llama-swap config with the operator's SAVED per-model overrides — pool
     size, sessions and extra launch flags — and ONLY if the served config actually changed, evict
@@ -1270,6 +1275,7 @@ async def reconcile_gateway_config(
             engine=engine,
             rejected=rejected,
             gufo_model=gufo_model,
+            gufo_build=gufo_build,
         )
     except Exception as exc:  # noqa: BLE001 — a missing weight/glob must never fail boot
         log.warning("llm_settings.gateway_reconcile_render_failed", error=str(exc))
@@ -1289,6 +1295,7 @@ async def reconcile_gateway_config(
         extra_args=extra_args,
         engine=engine,
         gufo_model=gufo_model,
+        gufo_build=gufo_build,
     )
     log.info("llm_settings.gateway_config_reconciled")
     # The served `-c` changed under a possibly-resident gateway (an app restart with the gateway
@@ -1325,6 +1332,7 @@ async def reconcile_gateway_windows_on_boot(
         manifest = [asdict(m) for m in local_catalog.selected(settings.local_models)]
         engine = await store.llm_local_engine_effective(ctx)
         gufo = await store.llm_local_gufo_model(ctx)
+        build = await store.llm_local_gufo_build(ctx)
     except Exception as exc:  # noqa: BLE001 — never fail boot on a reconcile-setup hiccup
         log.warning("llm_settings.gateway_reconcile_load_failed", error=str(exc))
         return False
@@ -1337,6 +1345,7 @@ async def reconcile_gateway_windows_on_boot(
         extra_args=extra,
         engine=engine,
         gufo_model=gufo,
+        gufo_build=build,
     )
 
 

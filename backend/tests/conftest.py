@@ -151,9 +151,11 @@ def _reset_gufo_selection() -> "Iterator[None]":
     from jbrain.llm import local_catalog
 
     local_catalog.set_gufo_selection(None)
+    local_catalog.set_gufo_build(None)
     local_catalog.set_installed(())
     yield
     local_catalog.set_gufo_selection(None)
+    local_catalog.set_gufo_build(None)
     local_catalog.set_installed(())
 
 

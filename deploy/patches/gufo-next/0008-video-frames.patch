@@ -1,0 +1,846 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 15:41:17 +0000
+Subject: [PATCH 07/13] feat(chat): input_video parts, a video as its frames
+
+A chat content part {"type":"input_video","input_video":{"frames":[url,...],
+"fps":rate}} carries a video as its frames, each an image URL, in order.
+The engine decodes no container. It writes the prompt the reference video
+processor writes for Qwen's vision tower: before each two consecutive frames
+their time as text ("<0.5 seconds>", the pair's midpoint; a last frame left
+alone gets its own time), then the pair as one image whose patches hold the
+earlier frame in the first temporal slot and the later in the second. An
+image still fills both slots with itself, so image requests are unchanged.
+
+The frames of a pair must be one size after the image resize, and a part
+holds at most 256 frames. A TP peer is not sent a frame pair.
+---
+ src/ext/text.hpp                              |   3 +
+ .../qwen/qwen4exp_engine/image_context.cpp    |   4 +
+ src/families/qwen/vision/device_input.hip     |   5 +-
+ src/families/qwen/vision/encoder.hip          |  65 +++++++++--
+ src/families/qwen/vision/encoder.hpp          |  15 ++-
+ src/families/qwen/vision/kernels.hip          |  62 ++++++++++
+ src/families/qwen/vision/kernels.hip.hpp      |   7 ++
+ src/families/qwen/vision/prompt.cpp           |  41 +++++--
+ src/families/qwen/vision/prompt.hpp           |   4 +
+ .../chat_request/include/gufo/chat_request.h  |   3 +
+ src/protocol/chat_request/src/content.rs      |  64 ++++++++++-
+ src/protocol/chat_request/src/draft.rs        |   6 +
+ src/protocol/chat_request/src/host.rs         |   1 +
+ src/protocol/chat_request/src/tests.rs        | 107 ++++++++++++++++++
+ src/serving/text/chat_request.cpp             |   5 +
+ tests/families/qwen/vision_kernels_test.hip   |  27 +++++
+ tests/serving/text/chat_request_test.cpp      |  20 ++++
+ 17 files changed, 413 insertions(+), 26 deletions(-)
+
+diff --git a/src/ext/text.hpp b/src/ext/text.hpp
+index 0ecba12a..4c3a775e 100644
+--- a/src/ext/text.hpp
++++ b/src/ext/text.hpp
+@@ -542,6 +542,9 @@ struct ChatMessage {
+     std::size_t offset{0};
+     std::shared_ptr<const std::vector<std::uint8_t>> bytes;
+     ImageDetail detail{ImageDetail::kAuto};
++    /// A video's frame pair: the later frame, which a model with a temporal
++    /// patch reads with `bytes` as one image's tokens. Null for an image.
++    std::shared_ptr<const std::vector<std::uint8_t>> second;
+   };
+   std::vector<ImagePart> images;
+ 
+diff --git a/src/families/qwen/qwen4exp_engine/image_context.cpp b/src/families/qwen/qwen4exp_engine/image_context.cpp
+index 4c2ba199..41746142 100644
+--- a/src/families/qwen/qwen4exp_engine/image_context.cpp
++++ b/src/families/qwen/qwen4exp_engine/image_context.cpp
+@@ -66,6 +66,10 @@ std::vector<std::uint8_t> EncodeQwenImageContext(
+   for (const auto& value : prompt.images) {
+     if (value.pixels == nullptr)
+       throw std::invalid_argument("Qwen prompt context image has no pixels");
++    // Format 1 carries one frame per image: a peer would encode a still.
++    if (value.second != nullptr)
++      throw std::invalid_argument(
++          "a video frame pair cannot be sent to a TP peer");
+     grid(value.grid);
+     out.insert(out.end(), value.prefix_identity.begin(),
+                value.prefix_identity.end());
+diff --git a/src/families/qwen/vision/device_input.hip b/src/families/qwen/vision/device_input.hip
+index 9db41a44..028ebf45 100644
+--- a/src/families/qwen/vision/device_input.hip
++++ b/src/families/qwen/vision/device_input.hip
+@@ -136,7 +136,7 @@ void DeviceInput::Inject(float* hidden, std::uint32_t position,
+ void DeviceInput::Encode(std::size_t first) {
+   // The following images are part of the same prompt. Small ones are faster
+   // together, but one that fills a batch would only delay this one.
+-  std::vector<const core::Image*> images;
++  std::vector<const core::Image*> images, seconds;
+   std::size_t patches = 0;
+   for (auto index = first; index < embeddings_.size() && !embeddings_[index];
+        ++index) {
+@@ -145,8 +145,9 @@ void DeviceInput::Encode(std::size_t first) {
+     if (index > first && patches > Encoder::kBatchPatches)
+       break;
+     images.push_back(image.pixels.get());
++    seconds.push_back(image.second.get());
+   }
+-  std::ranges::move(encoder_->Encode(images, is_cancelled_),
++  std::ranges::move(encoder_->Encode(images, is_cancelled_, seconds),
+                     embeddings_.begin() + static_cast<std::ptrdiff_t>(first));
+ }
+ }  // namespace gufo::models::qwen::vision
+diff --git a/src/families/qwen/vision/encoder.hip b/src/families/qwen/vision/encoder.hip
+index 2a999e0a..1729b8f1 100644
+--- a/src/families/qwen/vision/encoder.hip
++++ b/src/families/qwen/vision/encoder.hip
+@@ -166,6 +166,8 @@ struct Projection {
+   ops::Weights kind{ops::Weights::kPlain};
+ };
+ constexpr unsigned kLayers = 27;
++// The patch embedding's later temporal half (Impl::Upload).
++const std::string kLaterPatch = "v.patch_embd.later";
+ constexpr std::array kBlockProjections{
+     Projection{"attn_qkv", kHidden, 3 * kHidden, ops::Weights::kQkv},
+     Projection{"attn_out", kHidden, kHidden},
+@@ -322,6 +324,9 @@ struct Encoder::Impl {
+       projection(name, p.inner, p.channels);
+     });
+     projection("v.patch_embd", kPatchPixels, kHidden);
++    buffers.emplace_back(kLaterPatch + ".weight",
++                         std::size_t{ops::PaddedChannels(kHidden)} *
++                             kPatchPixels * 2);
+     for (const auto& tensor : reader->GetTensors())
+       if (IsPlain(tensor))
+         buffers.emplace_back(std::string(tensor.name),
+@@ -383,6 +388,9 @@ struct Encoder::Impl {
+                                 source("v.patch_embd.weight.1")};
+       const float* bias = source("v.patch_embd.bias");
+       std::vector<float> weight(std::size_t{kHidden} * kPatchPixels);
++      // The later half alone, for a video's frame pair: its frames differ, and
++      // what the later one changes goes through this half only.
++      std::vector<float> later(weight.size());
+       std::vector<float> shifted(kHidden);
+       for (unsigned h = 0; h < kHidden; ++h) {
+         double sum = 0;
+@@ -392,6 +400,8 @@ struct Encoder::Impl {
+           const double w = double{halves[0][from]} + halves[1][from];
+           weight[std::size_t{h} * kPatchPixels + i] =
+               static_cast<float>(w * 2 / 255);
++          later[std::size_t{h} * kPatchPixels + i] =
++              static_cast<float>(double{halves[1][from]} * 2 / 255);
+           sum += w;
+         }
+         shifted[h] = static_cast<float>(bias[h] + sum / 255);
+@@ -399,6 +409,9 @@ struct Encoder::Impl {
+       upload.Copy(staging.data, weight.data(), weight.size() * sizeof(float));
+       ops::LaunchPackWeights(staging.As<float>(), Weight("v.patch_embd"),
+                              kHidden, kPatchPixels, stream);
++      upload.Copy(staging.data, later.data(), later.size() * sizeof(float));
++      ops::LaunchPackWeights(staging.As<float>(), Weight(kLaterPatch), kHidden,
++                             kPatchPixels, stream);
+       upload.Copy(Floats("v.patch_embd.bias"), shifted.data(),
+                   shifted.size() * sizeof(float));
+     }
+@@ -470,12 +483,15 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
+     const core::Image& image, const Observer& observer,
+     const CancellationCheck& is_cancelled) {
+   const auto* const images = &image;
+-  return EncodeBatch({&images, 1}, observer, is_cancelled).front();
++  return EncodeBatch({&images, 1}, {}, observer, is_cancelled).front();
+ }
+ 
+ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::Encode(
+     std::span<const core::Image* const> images,
+-    const CancellationCheck& is_cancelled) {
++    const CancellationCheck& is_cancelled,
++    std::span<const core::Image* const> seconds) {
++  if (!seconds.empty() && seconds.size() != images.size())
++    throw std::invalid_argument("frame pairs must match their images");
+   std::vector<std::shared_ptr<const Embedding>> embeddings;
+   while (embeddings.size() < images.size()) {
+     const auto rest = images.subspan(embeddings.size());
+@@ -487,14 +503,19 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::Encode(
+              patches + std::size_t{rest[size]->width / 16} *
+                            (rest[size]->height / 16) <=
+                  kBatchPatches);
+-    for (auto& embedding : EncodeBatch(rest.first(size), {}, is_cancelled))
++    const auto later = seconds.empty()
++                           ? seconds
++                           : seconds.subspan(embeddings.size(), size);
++    for (auto& embedding :
++         EncodeBatch(rest.first(size), later, {}, is_cancelled))
+       embeddings.push_back(std::move(embedding));
+   }
+   return embeddings;
+ }
+ 
+ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+-    std::span<const core::Image* const> images, const Observer& observer,
++    std::span<const core::Image* const> images,
++    std::span<const core::Image* const> seconds, const Observer& observer,
+     const CancellationCheck& is_cancelled) {
+   const auto check_cancelled = [&] {
+     if (is_cancelled && is_cancelled())
+@@ -506,12 +527,17 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+     ops::Rows rows;
+     std::uint32_t height, width;
+     std::size_t pixels;
++    // The later frame of a frame pair and its pixels, null for an image.
++    const core::Image* second;
++    std::size_t second_pixels;
+   };
+   std::vector<Item> items;
+   std::vector<ops::PatchPosition> positions;
+   std::size_t pixel_bytes = 0;
+   std::uint32_t longest = 0;
+-  for (const auto* image : images) {
++  for (std::size_t index = 0; index < images.size(); ++index) {
++    const auto* image = images[index];
++    const auto* second = seconds.empty() ? nullptr : seconds[index];
+     if (image->width == 0 || image->height == 0 || image->width % 32 != 0 ||
+         image->height % 32 != 0 ||
+         std::uint64_t{image->width} * image->height > 16777216 ||
+@@ -519,19 +545,26 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+       throw std::invalid_argument(
+           "vision encoder requires a resized RGB32 grid");
+     }
++    if (second != nullptr &&
++        (second->width != image->width || second->height != image->height ||
++         second->pixels.size() != image->pixels.size())) {
++      throw std::invalid_argument("a video frame pair must share one size");
++    }
+     const std::uint32_t height = image->height / 16, width = image->width / 16;
+     items.push_back(
+         {{static_cast<std::uint32_t>(positions.size()), height * width, 0},
+          height,
+          width,
+-         pixel_bytes});
++         pixel_bytes,
++         second,
++         pixel_bytes + image->pixels.size()});
+     for (std::uint32_t y = 0; y < height; y += 2)
+       for (std::uint32_t x = 0; x < width; x += 2)
+         for (std::uint32_t i = 0; i < 4; ++i)
+           positions.push_back({static_cast<std::uint16_t>(y + i / 2),
+                                static_cast<std::uint16_t>(x + i % 2)});
+     positions.resize(ops::PaddedRows(positions.size()), positions.back());
+-    pixel_bytes += image->pixels.size();
++    pixel_bytes += image->pixels.size() * (second != nullptr ? 2 : 1);
+     longest = std::max({longest, height, width});
+   }
+   const auto total = static_cast<std::uint32_t>(positions.size());
+@@ -601,9 +634,14 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+     // The input images can outlive encoding as part of a cached prompt.
+     // Do not leave their pageable vectors in ROCr's implicit SVM copy cache.
+     PinnedUpload upload(stream, std::max(pixel_bytes, positions_at));
+-    for (std::size_t i = 0; i < images.size(); ++i)
++    for (std::size_t i = 0; i < images.size(); ++i) {
+       upload.Copy(memory + pixels_at + items[i].pixels,
+                   images[i]->pixels.data(), images[i]->pixels.size());
++      if (items[i].second != nullptr)
++        upload.Copy(memory + pixels_at + items[i].second_pixels,
++                    items[i].second->pixels.data(),
++                    items[i].second->pixels.size());
++    }
+     upload.Copy(patches, positions.data(),
+                 positions.size() * sizeof(positions[0]));
+   }
+@@ -647,6 +685,17 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+         floats("v.position_embd.weight"), patches + item.rows.first,
+         h + ops::HiddenIndex(item.rows.first, 0), item.height, item.width,
+         stream);
++    if (item.second != nullptr) {
++      project(item.rows.count, kHidden, kPatchPixels);
++      ops::LaunchLaterFrame(
++          reinterpret_cast<const std::uint8_t*>(memory + pixels_at +
++                                                item.pixels),
++          reinterpret_cast<const std::uint8_t*>(memory + pixels_at +
++                                                item.second_pixels),
++          packed(kLaterPatch), patches + item.rows.first,
++          h + ops::HiddenIndex(item.rows.first, 0), item.height, item.width,
++          stream);
++    }
+   }
+   observe("patch");
+   ops::LaunchNorm(h, norm(block(0) + "ln1"), x, {0, total, total}, stream);
+diff --git a/src/families/qwen/vision/encoder.hpp b/src/families/qwen/vision/encoder.hpp
+index 13602fda..65ee054c 100644
+--- a/src/families/qwen/vision/encoder.hpp
++++ b/src/families/qwen/vision/encoder.hpp
+@@ -59,20 +59,27 @@ public:
+   void Upload();
+   /// Serialized by the owning model scheduler. Pixel grid is already resized.
+   /// Uploads the weights if Upload has not; scratch is bounded by image
+-  /// dimensions.
++  /// dimensions. `second` is the later frame of a video's frame pair, the
++  /// size of `image`: it fills the second temporal slot of each patch, which
++  /// an image fills with itself.
+   [[nodiscard]] std::shared_ptr<const Embedding> Encode(
+       const core::Image& image, const Observer& observer = {},
+       const CancellationCheck& is_cancelled = {});
+   /// The embeddings of several images. Small ones share their passes through
+-  /// the GPU, up to kBatchPatches at once.
++  /// the GPU, up to kBatchPatches at once. `seconds` is empty or as long as
++  /// `images`: a non-null entry is the later frame of a video's frame pair, the
++  /// size of its image, and fills the second temporal slot of each patch, which
++  /// an image fills with itself.
+   [[nodiscard]] std::vector<std::shared_ptr<const Embedding>> Encode(
+       std::span<const core::Image* const> images,
+-      const CancellationCheck& is_cancelled = {});
++      const CancellationCheck& is_cancelled = {},
++      std::span<const core::Image* const> seconds = {});
+   static constexpr std::size_t kBatchPatches = 8192;
+ 
+ private:
+   [[nodiscard]] std::vector<std::shared_ptr<const Embedding>> EncodeBatch(
+-      std::span<const core::Image* const> images, const Observer& observer,
++      std::span<const core::Image* const> images,
++      std::span<const core::Image* const> seconds, const Observer& observer,
+       const CancellationCheck& is_cancelled);
+   struct Impl;
+   std::unique_ptr<Impl> impl_;
+diff --git a/src/families/qwen/vision/kernels.hip b/src/families/qwen/vision/kernels.hip
+index fd03eb4f..ed1832d8 100644
+--- a/src/families/qwen/vision/kernels.hip
++++ b/src/families/qwen/vision/kernels.hip
+@@ -683,6 +683,59 @@ __global__ __launch_bounds__(WM * WK * 32) void Patches(
+   }
+ }
+ 
++// The pixel differences of a frame pair, which FP16 represents exactly, through
++// the later half of the patch embedding.
++template<int WM, int WK, int WR, int WT>
++__global__ __launch_bounds__(WM * WK * 32) void LaterFrame(
++    const std::uint8_t* first, const std::uint8_t* later,
++    const std::uint16_t* weight, const PatchPosition* patches, float* hidden,
++    int height, int width) {
++  const Tile tile = WaveTile<WM, WK, WR, WT>(height * width, kHidden);
++  const int slot = threadIdx.x % 16, half = threadIdx.x % 32 / 16;
++  if (!tile.inside)
++    return;
++  const int stride = width * 16 * 3;
++  std::size_t source[WT];
++#pragma unroll
++  for (int j = 0; j < WT; ++j) {
++    const PatchPosition patch = patches[tile.row + j * 16 + slot];
++    source[j] = std::size_t{patch.y} * 16 * stride + patch.x * 48;
++  }
++  const auto fragment = [&](int step, int j) {
++    using Pair = __attribute__((ext_vector_type(2))) _Float16;
++    const std::size_t at = source[j] + step / 3 * stride + step % 3 * 16;
++    const Half from = *reinterpret_cast<const Half*>(first + at);
++    const Half to = *reinterpret_cast<const Half*>(later + at);
++    // The bytes of 1024 + p are 64h and p.
++    const auto pair = [](unsigned run, int i) {
++      return __builtin_bit_cast(
++          Pair, __builtin_amdgcn_perm(0x64646464U, run,
++                                      i % 2 ? 0x04030402U : 0x04010400U));
++    };
++    Fragment x;
++#pragma unroll
++    for (int i = 0; i < 8; ++i)
++      x[i] = __builtin_bit_cast(unsigned,
++                                pair(to[i / 2], i) - pair(from[i / 2], i));
++    return x;
++  };
++  Sums sum[WR][WT]{};
++  Multiply<WM, WK, false>((Bytes)weight, tile, kHidden, kPatchPixels, fragment,
++                          sum);
++#pragma unroll
++  for (int j = 0; j < WT; ++j) {
++#pragma unroll
++    for (int i = 0; i < WR; ++i) {
++      if (!Owns<WK, WR>(tile.part, i, j))
++        continue;
++      float* const at =
++          hidden + HiddenIndex(tile.row + j * 16 + slot,
++                               tile.channel + i * 16 + half * 8);
++      StoreHidden(at, LoadHidden(at) + sum[i][j]);
++    }
++  }
++}
++
+ // Work groups start in x, y, z order: passes over a few thousand rows keep
+ // their input in the 32 MiB system-level cache while the channels advance.
+ dim3 Grid(std::uint32_t rows, std::uint32_t channels, std::uint32_t inner,
+@@ -729,6 +782,15 @@ void LaunchPatches(const std::uint8_t* pixels, const std::uint16_t* weight,
+           pixels, weight, bias, grid, patches, hidden, height, width);
+ }
+ 
++void LaunchLaterFrame(const std::uint8_t* first, const std::uint8_t* later,
++                      const std::uint16_t* weight, const PatchPosition* patches,
++                      float* hidden, std::uint32_t height, std::uint32_t width,
++                      hipStream_t stream) {
++  LaterFrame<1, 2, 4, 4>
++      <<<Grid(height * width, kHidden, kPatchPixels, 64), 64, 0, stream>>>(
++          first, later, weight, patches, hidden, height, width);
++}
++
+ void LaunchNorm(const float* hidden, Norm norm, std::uint16_t* output,
+                 Rows rows, hipStream_t stream) {
+   Normalize<<<(rows.count + 15) / 16, 256, 0, stream>>>(hidden, norm, output,
+diff --git a/src/families/qwen/vision/kernels.hip.hpp b/src/families/qwen/vision/kernels.hip.hpp
+index e7b20044..d2ba6fb2 100644
+--- a/src/families/qwen/vision/kernels.hip.hpp
++++ b/src/families/qwen/vision/kernels.hip.hpp
+@@ -77,6 +77,13 @@ void LaunchPatches(const std::uint8_t* pixels, const std::uint16_t* weight,
+                    const PatchPosition* patches, float* hidden,
+                    std::uint32_t height, std::uint32_t width,
+                    hipStream_t stream);
++// Adds what the later frame of a video's frame pair changes to the rows that
++// LaunchPatches made of the first: `weight` is the later temporal half of the
++// patch embedding, times the difference of the frames.
++void LaunchLaterFrame(const std::uint8_t* first, const std::uint8_t* later,
++                      const std::uint16_t* weight, const PatchPosition* patches,
++                      float* hidden, std::uint32_t height, std::uint32_t width,
++                      hipStream_t stream);
+ 
+ // A LayerNorm of kHidden columns. With `merge`, every four rows make one row of
+ // kMergeHidden columns, of PaddedRows(total / 4).
+diff --git a/src/families/qwen/vision/prompt.cpp b/src/families/qwen/vision/prompt.cpp
+index debfe16b..b32b9db0 100644
+--- a/src/families/qwen/vision/prompt.cpp
++++ b/src/families/qwen/vision/prompt.cpp
+@@ -193,12 +193,20 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
+   return identity;
+ }
+ 
++// A frame pair hashes its later frame after a marker no grid offset can
++// equal, so it never collides with the same two frames sent as two images.
++constexpr std::uint32_t kSecondFrameMark = 0xFFFFFFFF;
++
+ void HashImage(crypto::Sha256Hasher& identity, const ImageGrid& grid,
+-               const core::Image& pixels) {
++               const core::Image& pixels, const core::Image* second) {
+   HashU32(identity, grid.offset);
+   HashU32(identity, grid.height);
+   HashU32(identity, grid.width);
+   identity.Update(pixels.pixels);
++  if (second != nullptr) {
++    HashU32(identity, kSecondFrameMark);
++    identity.Update(second->pixels);
++  }
+ }
+ 
+ // The first run of exactly `count` image pads in `tokens` at or after `from`.
+@@ -440,10 +448,23 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+       if (index >= offsets.size())
+         throw std::logic_error("image rendering lost a part");
+       append(cursor, offsets[index]);
+-      auto pixels = image_cache
+-                        ? image_cache->Get(image.bytes, image.detail)
+-                        : std::make_shared<const core::Image>(ResizeImage(
+-                              core::DecodeImage(*image.bytes), image.detail));
++      const auto decode =
++          [&](const std::shared_ptr<const std::vector<std::uint8_t>>& bytes) {
++            return image_cache
++                       ? image_cache->Get(bytes, image.detail)
++                       : std::make_shared<const core::Image>(ResizeImage(
++                             core::DecodeImage(*bytes), image.detail));
++          };
++      auto pixels = decode(image.bytes);
++      std::shared_ptr<const core::Image> second;
++      if (image.second) {
++        second = decode(image.second);
++        if (second->width != pixels->width ||
++            second->height != pixels->height) {
++          throw std::invalid_argument(
++              "the frames of a video must all be the same size");
++        }
++      }
+       const ImageGrid grid{static_cast<std::uint32_t>(prompt.tokens.size()),
+                            pixels->height / kResizeFactor,
+                            pixels->width / kResizeFactor};
+@@ -453,10 +474,11 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+                                   max_context == 0 ? 0 : max_context - 1,
+                                   "image tokens exceed model context");
+       }
+-      HashImage(identity, grid, *pixels);
++      HashImage(identity, grid, *pixels, second.get());
+       prompt.tokens.insert(prompt.tokens.end(), count, kImageToken);
+       prompt.rope.images.push_back(grid);
+-      prompt.images.push_back({std::move(pixels), grid, identity.Digest()});
++      prompt.images.push_back(
++          {std::move(pixels), grid, identity.Digest(), std::move(second)});
+       cursor = offsets[index++] + tokenization::kImagePad.size();
+     }
+   }
+@@ -514,9 +536,10 @@ std::optional<Prompt> Realign(const Prompt& prompt,
+     } else {
+       grid.offset = static_cast<std::uint32_t>(move(grid.offset));
+     }
+-    HashImage(identity, grid, *image.pixels);
++    HashImage(identity, grid, *image.pixels, image.second.get());
+     out.rope.images.push_back(grid);
+-    out.images.push_back({image.pixels, grid, identity.Digest()});
++    out.images.push_back(
++        {image.pixels, grid, identity.Digest(), image.second});
+   }
+   if (!out.images.empty()) {
+     const auto digest = identity.Finish();
+diff --git a/src/families/qwen/vision/prompt.hpp b/src/families/qwen/vision/prompt.hpp
+index d47e7f5a..f08e0fd3 100644
+--- a/src/families/qwen/vision/prompt.hpp
++++ b/src/families/qwen/vision/prompt.hpp
+@@ -47,6 +47,10 @@ struct PreparedImage {
+   std::shared_ptr<const core::Image> pixels;
+   ImageGrid grid;
+   std::array<std::uint8_t, 32> prefix_identity{};
++  /// A video's frame pair: the later frame, the size of `pixels`, which fills
++  /// the second temporal slot of each patch. Null for an image, whose pixels
++  /// fill both.
++  std::shared_ptr<const core::Image> second;
+ };
+ 
+ struct Prompt {
+diff --git a/src/protocol/chat_request/include/gufo/chat_request.h b/src/protocol/chat_request/include/gufo/chat_request.h
+index 67bf63ad..9d2aa847 100644
+--- a/src/protocol/chat_request/include/gufo/chat_request.h
++++ b/src/protocol/chat_request/include/gufo/chat_request.h
+@@ -160,6 +160,9 @@ typedef enum GufoChatOp {
+      content. */
+   GUFO_CHAT_OP_PART = 51,
+   GUFO_CHAT_OP_LORA = 52, /* [index] id, [int] float32 scale bits */
++  /* The newest image is a video frame pair: the read_image result [index] is
++     its later frame. */
++  GUFO_CHAT_OP_IMAGE_SECOND = 53,
+ } GufoChatOp;
+ 
+ typedef struct GufoChatEvent {
+diff --git a/src/protocol/chat_request/src/content.rs b/src/protocol/chat_request/src/content.rs
+index 28de8948..6a99e380 100644
+--- a/src/protocol/chat_request/src/content.rs
++++ b/src/protocol/chat_request/src/content.rs
+@@ -78,7 +78,11 @@ pub fn parts<'a>(
+             let low = detail.and_then(Value::as_str) == Some("low");
+             let id = host.read_image(url.as_bytes())?;
+             let offset = message.content.len();
+-            push(&mut message.images, Image { id, offset, low })?;
++            push(&mut message.images, Image { id, offset, low, second: None })?;
++            continue;
++        }
++        if kind == "input_video" {
++            video(sent.and_then(|value| value.get("input_video")), message, host)?;
+             continue;
+         }
+         if kind == "thinking" {
+@@ -94,7 +98,7 @@ pub fn parts<'a>(
+             continue;
+         }
+         if kind != "text" && kind != "input_text" {
+-            return invalid("message content parts must use text or image_url");
++            return invalid("message content parts must use text, image_url or input_video");
+         }
+         let Some(part_text) = sent.and_then(|value| value.get("text")).and_then(Value::as_str)
+         else {
+@@ -105,6 +109,60 @@ pub fn parts<'a>(
+     Ok(())
+ }
+ 
++/// The most frames one `input_video` part may hold.
++pub const MAX_VIDEO_FRAMES: usize = 256;
++
++/// An `input_video` part: `{"frames":[url,...],"fps":rate}`, the video's
++/// frames as images in order, sampled at `fps` (1 when absent). The model
++/// reads two consecutive frames as one image's tokens, so each pair is one
++/// image whose `second` is the later frame, after its time as text: the
++/// midpoint of the pair, or the time of a last frame left alone. This is the
++/// prompt the reference video processor writes for a clip.
++fn video(part: Option<&Value>, message: &mut Message, host: &mut impl Host) -> Outcome<()> {
++    let frames = part.and_then(|part| part.get("frames")).and_then(Value::as_array);
++    let Some(frames) = frames.filter(|frames| !frames.is_empty()) else {
++        return invalid("input_video requires a non-empty 'frames' array of image URLs");
++    };
++    if !matches!(message.role, Role::User | Role::Tool) {
++        return invalid("input_video requires a user or tool message");
++    }
++    if frames.len() > MAX_VIDEO_FRAMES {
++        return invalid("input_video holds more than 256 frames");
++    }
++    let fps = match part.and_then(|part| part.get("fps")) {
++        None | Some(Value::Null) => 1.0,
++        Some(value) => match gufo_json::access::number(value) {
++            // Bounded so a frame's time stays a short number in the prompt.
++            Some(fps) if (0.001..=1000.0).contains(&fps) => fps,
++            _ => return invalid("input_video.fps must be between 0.001 and 1000"),
++        },
++    };
++    for (pair, urls) in frames.chunks(2).enumerate() {
++        let (Some(first), second) = (urls[0].as_str(), urls.get(1)) else {
++            return invalid("input_video frames must be string URLs");
++        };
++        let second = match second {
++            None => None,
++            Some(url) => match url.as_str() {
++                Some(url) => Some(url),
++                None => return invalid("input_video frames must be string URLs"),
++            },
++        };
++        // Frame k is at k / fps seconds.
++        let index = (pair * 2) as f64;
++        let seconds = if second.is_some() { (index + 0.5) / fps } else { index / fps };
++        message.text_part(&format!("<{seconds:.1} seconds>"))?;
++        let id = host.read_image(first.as_bytes())?;
++        let second = match second {
++            Some(url) => Some(host.read_image(url.as_bytes())?),
++            None => None,
++        };
++        let offset = message.content.len();
++        push(&mut message.images, Image { id, offset, low: false, second })?;
++    }
++    Ok(())
++}
++
+ /// How the Responses rewrite reads each part of a content array.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum Rewrite {
+@@ -175,7 +233,7 @@ pub fn anthropic_image(block: &Value, message: &mut Message, host: &mut impl Hos
+         _ => return invalid("image blocks require a base64 or url source"),
+     };
+     let offset = message.content.len();
+-    push(&mut message.images, Image { id, offset, low: false })
++    push(&mut message.images, Image { id, offset, low: false, second: None })
+ }
+ 
+ /// `ReadTextContent` (src/serving/api/api_routes.cpp): `Ok(false)` where it
+diff --git a/src/protocol/chat_request/src/draft.rs b/src/protocol/chat_request/src/draft.rs
+index b153b88d..9c80b0d2 100644
+--- a/src/protocol/chat_request/src/draft.rs
++++ b/src/protocol/chat_request/src/draft.rs
+@@ -23,6 +23,9 @@ pub struct Image {
+     /// The content length when the image was read.
+     pub offset: usize,
+     pub low: bool,
++    /// The later frame of a video's frame pair, which shares this image's
++    /// tokens.
++    pub second: Option<u32>,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -339,6 +342,9 @@ pub fn emit_message(host: &mut impl Host, message: &Message) -> Outcome<()> {
+         let op = if image.low { Op::ImageLow } else { Op::Image };
+         let offset = i64::try_from(image.offset).map_err(|_| crate::error::Failure::Internal)?;
+         host.emit(op, image.id, offset, &[])?;
++        if let Some(second) = image.second {
++            host.emit(Op::ImageSecond, second, 0, &[])?;
++        }
+     }
+     for part in message.ordered_parts() {
+         let end = i64::try_from(part.end).map_err(|_| crate::error::Failure::Internal)?;
+diff --git a/src/protocol/chat_request/src/host.rs b/src/protocol/chat_request/src/host.rs
+index 3c3fa939..406f4af5 100644
+--- a/src/protocol/chat_request/src/host.rs
++++ b/src/protocol/chat_request/src/host.rs
+@@ -49,6 +49,7 @@ pub enum Op {
+     ArgumentValue = 50,
+     Part = 51,
+     Lora = 52,
++    ImageSecond = 53,
+ }
+ 
+ /// `GufoChatHostField`: a C++ helper and the value it reads.
+diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
+index 6324de4e..0b5c7eed 100644
+--- a/src/protocol/chat_request/src/tests.rs
++++ b/src/protocol/chat_request/src/tests.rs
+@@ -656,3 +656,110 @@ fn responses_later_thoughts_join_their_turn() {
+     );
+     draft.emit(&mut host).unwrap();
+ }
++
++#[test]
++fn chat_reads_a_video_as_timed_frame_pairs() {
++    let mut host = Fake::default();
++    let draft = run_api(
++        Api::Chat,
++        r#"{"model":"m","messages":[{"role":"user","content":[
++            {"type":"text","text":"watch"},
++            {"type":"input_video","input_video":{"frames":["a","b","c","d","e"]}},
++            {"type":"text","text":"?"}]}]}"#,
++        &mut host,
++    )
++    .unwrap();
++    let message = &draft.messages[0];
++    // Each pair follows its midpoint time; the frame left alone follows its own.
++    assert_eq!(message.content, "watch<0.5 seconds><2.5 seconds><4.0 seconds>?");
++    let images: Vec<_> =
++        message.images.iter().map(|image| (image.id, image.second, image.offset)).collect();
++    assert_eq!(images, [(0, Some(1), 18), (2, Some(3), 31), (4, None, 44)]);
++    assert!(message.images.iter().all(|image| !image.low));
++    assert_eq!(host.images, [b"a".to_vec(), b"b".to_vec(), b"c".to_vec(), b"d".to_vec(), b"e".to_vec()]);
++    let ends: Vec<_> = message.parts.iter().map(|part| part.end).collect();
++    assert_eq!(ends, [5, 18, 31, 44, 45]);
++
++    let mut events = Fake::default();
++    draft.emit(&mut events).unwrap();
++    let frames: Vec<_> = events
++        .events
++        .iter()
++        .filter(|(op, ..)| matches!(op, Op::Image | Op::ImageLow | Op::ImageSecond))
++        .map(|(op, index, integer, _)| (*op, *index, *integer))
++        .collect();
++    assert_eq!(
++        frames,
++        [
++            (Op::Image, 0, 18),
++            (Op::ImageSecond, 1, 0),
++            (Op::Image, 2, 31),
++            (Op::ImageSecond, 3, 0),
++            (Op::Image, 4, 44),
++        ]
++    );
++}
++
++#[test]
++fn a_videos_rate_sets_its_times() {
++    let mut host = Fake::default();
++    let draft = run_api(
++        Api::Chat,
++        r#"{"model":"m","messages":[{"role":"tool","tool_call_id":"c","content":[
++            {"type":"input_video","input_video":{"frames":["a","b","c"],"fps":4}}]}]}"#,
++        &mut host,
++    )
++    .unwrap();
++    assert_eq!(draft.messages[0].content, "<0.1 seconds><0.5 seconds>");
++}
++
++#[test]
++fn video_rejections_keep_their_messages() {
++    let frames = "\"x\",".repeat(256);
++    let too_many = format!(
++        r#"{{"model":"m","messages":[{{"role":"user","content":[{{"type":"input_video","input_video":{{"frames":[{frames}"x"]}}}}]}}]}}"#
++    );
++    let cases = [
++        (
++            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video"}]}]}"#.to_owned(),
++            "input_video requires a non-empty 'frames' array of image URLs",
++        ),
++        (
++            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{"frames":[]}}]}]}"#.to_owned(),
++            "input_video requires a non-empty 'frames' array of image URLs",
++        ),
++        (
++            r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"input_video","input_video":{"frames":["a"]}}]}]}"#.to_owned(),
++            "input_video requires a user or tool message",
++        ),
++        (
++            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{"frames":["a",1]}}]}]}"#.to_owned(),
++            "input_video frames must be string URLs",
++        ),
++        (
++            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{"frames":["a"],"fps":0}}]}]}"#.to_owned(),
++            "input_video.fps must be between 0.001 and 1000",
++        ),
++        (too_many, "input_video holds more than 256 frames"),
++        (
++            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"video_url"}]}]}"#.to_owned(),
++            "message content parts must use text, image_url or input_video",
++        ),
++    ];
++    for (body, message) in cases {
++        let mut host = Fake::default();
++        assert_eq!(
++            run_api(Api::Chat, &body, &mut host).unwrap_err(),
++            rejected(400, "invalid_messages", message),
++            "{body}"
++        );
++        // A frame that is not a URL is found before any frame is read.
++        assert!(host.images.len() <= 1, "{body}");
++    }
++    let mut host = Fake { fail_url: Some("b"), ..Fake::default() };
++    let body = r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{"frames":["a","b"]}}]}]}"#;
++    assert_eq!(
++        run_api(Api::Chat, body, &mut host).unwrap_err(),
++        rejected(400, "invalid_messages", "bad image")
++    );
++}
+diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
+index 73f4ae34..ffd8447e 100644
+--- a/src/serving/text/chat_request.cpp
++++ b/src/serving/text/chat_request.cpp
+@@ -360,6 +360,11 @@ struct Decoder {
+                  ? tokenization::ChatMessage::ImageDetail::kLow
+                  : tokenization::ChatMessage::ImageDetail::kAuto});
+         return;
++      case GUFO_CHAT_OP_IMAGE_SECOND:
++        if (Message().images.empty() || Message().images.back().second)
++          throw std::logic_error("a later frame without its image");
++        Message().images.back().second = images.at(event.index);
++        return;
+       case GUFO_CHAT_OP_CALL: {
+         tokenization::ChatMessage::ToolCall call;
+         call.id = std::move(text);
+diff --git a/tests/families/qwen/vision_kernels_test.hip b/tests/families/qwen/vision_kernels_test.hip
+index 40e38458..daf379f9 100644
+--- a/tests/families/qwen/vision_kernels_test.hip
++++ b/tests/families/qwen/vision_kernels_test.hip
+@@ -493,6 +493,33 @@ void TestPatches(std::uint32_t height, std::uint32_t width) {
+                 y.data(), height, width, stream);
+   Expect("patches " + std::to_string(height) + " x " + std::to_string(width),
+          Untiled(y.Read(), rows), expected, 5e-6);
++
++  // The later frame of a frame pair adds its difference through its own half.
++  auto second = pixels;
++  for (auto& pixel : second)
++    pixel = static_cast<std::uint8_t>(random_bits());
++  auto half = Normal(std::size_t{kHidden} * kPatchPixels, 0.001);
++  for (std::size_t row = 0; row < rows; ++row) {
++    const auto y = row / 4 / (width / 2) * 2 + row % 4 / 2;
++    const auto x = row / 4 % (width / 2) * 2 + row % 2;
++    for (std::size_t i = 0; i < kPatchPixels; ++i) {
++      const auto at = ((y * 16 + i / 48) * width * 16 + x * 16) * 3 + i % 48;
++      input[row * kPatchPixels + i] = double{1} * second[at] - pixels[at];
++    }
++  }
++  const auto change =
++      Linear(input, half, Matrix(kHidden, 0.0), kPatchPixels);
++  for (std::size_t i = 0; i < expected.size(); ++i)
++    expected[i] += change[i];
++  const Device<float> half_source(Floats(half));
++  const Device<std::uint16_t> half_packed(half.size());
++  LaunchPackWeights(half_source.data(), half_packed.data(), kHidden,
++                    kPatchPixels, stream);
++  const Device<std::uint8_t> later(second);
++  LaunchLaterFrame(image.data(), later.data(), half_packed.data(),
++                   patches.data(), y.data(), height, width, stream);
++  Expect("frame pair " + std::to_string(height) + " x " + std::to_string(width),
++         Untiled(y.Read(), rows), expected, 1e-5);
+ }
+ }  // namespace
+ 
+diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
+index 35fa583d..9ebe7436 100644
+--- a/tests/serving/text/chat_request_test.cpp
++++ b/tests/serving/text/chat_request_test.cpp
+@@ -143,6 +143,8 @@ std::string Describe(const tokenization::ChatMessage& message) {
+         << '='
+         << (image.bytes ? std::string(image.bytes->begin(), image.bytes->end())
+                         : "<null>");
++    if (image.second)
++      out << '+' << std::string(image.second->begin(), image.second->end());
+   }
+   for (const auto& call : message.tool_calls) {
+     out << " call(" << call.id << ' ' << call.name;
+@@ -451,6 +453,24 @@ const std::vector<Case>& ChatCases() {
+        "tool\",\"type\":\"invalid_request_error\",\"code\":\"invalid_"
+        "messages\"}}\n"
+        "log: model:m"},
++      {"chat: video frames",
++       ChatApi::kChat,
++       {},
++       R"({"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"a"},{"type":"input_video","input_video":{"frames":["f0","f1","f2"]}}]}]})",
++       "accepted model=m max=-\n"
++       "  user content=a<0.5 seconds><2.0 seconds> image@14=f0+f1 "
++       "image@27=f2\n"
++       "  sampling\n"
++       "log: model:m image:f0 image:f1 image:f2"},
++      {"chat: video without frames",
++       ChatApi::kChat,
++       {},
++       R"({"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{}}]}]})",
++       "rejected 400 Bad Request {\"error\":{\"message\":\"input_video "
++       "requires a non-empty 'frames' array of image "
++       "URLs\",\"type\":\"invalid_request_error\",\"code\":\"invalid_"
++       "messages\"}}\n"
++       "log: model:m"},
+       {"chat: assistant image",
+        ChatApi::kChat,
+        {},

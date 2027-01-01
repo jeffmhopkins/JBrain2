@@ -566,6 +566,9 @@ services:
     build:
       context: ./src
       dockerfile: deploy/Dockerfile.gufo
+      # The current engine. deploy/local-engine.sh then builds the file's last stage, which
+      # adds the next Gufo, over the same tag when it can.
+      target: runtime
     restart: unless-stopped
     # Its OWN config file (jbrain.llm.engine.CONFIG_FILE), rendered with only Gufo's entry.
     command:

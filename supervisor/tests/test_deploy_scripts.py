@@ -2640,7 +2640,8 @@ def _fake_docker(tmp_path: Path) -> Path:
     for each service in $DOCKER_RUNNING; `container inspect` finds the names in
     $DOCKER_CONTAINERS; `image inspect -f` sizes the images in $DOCKER_IMAGES (2 GiB
     each); the Gufo catalog read prints $DOCKER_GUFO_CATALOG (`no` by default), and the
-    queue reads $DOCKER_QUEUED / $DOCKER_REMOVING."""
+    queue reads $DOCKER_QUEUED / $DOCKER_REMOVING; the image's next Gufo is
+    $DOCKER_NEXT."""
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     fake = bindir / "docker"
@@ -2666,6 +2667,7 @@ def _fake_docker(tmp_path: Path) -> Path:
         'case "$*" in *"ENGINE=gufo"*"python -c"*)\n'
         '  echo "${DOCKER_GUFO_CATALOG-no}" ;;\n'
         "esac\n"
+        'case "$*" in "run "*"gufo-next-source.txt") echo "$DOCKER_NEXT" ;; esac\n'
         'case "$*" in *"local-provision-ids"*) echo "$DOCKER_QUEUED" ;; esac\n'
         'case "$*" in *"local-remove-ids"*) echo "$DOCKER_REMOVING" ;; esac\n'
         "exit 0\n"
@@ -2686,6 +2688,7 @@ def _run_engine(
     images: str = "",
     queued: str = "",
     removing: str = "",
+    next_build: str = "",
     env_file: str = "LOCAL_LLM_ENABLED=true\n",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     bindir = _fake_docker(tmp_path)
@@ -2702,6 +2705,7 @@ def _run_engine(
         "DOCKER_RUNNING": running,
         "DOCKER_CONTAINERS": containers,
         "DOCKER_IMAGES": images,
+        "DOCKER_NEXT": next_build,
         "DOCKER_QUEUED": queued,
         "DOCKER_REMOVING": removing,
         # The release's memory-settle wait, collapsed for a test.
@@ -2839,30 +2843,6 @@ def test_retiring_removes_the_old_images_job_containers_and_config(
     assert not (models / "llama-swap.flash-next.yaml").exists()
     assert (models / "llama-swap.gufo.yaml").exists()
     assert not any("gufo" in c and "rm" in c for c in calls)
-
-
-def test_launch_lines_naming_the_removed_second_gufo_name_the_one_left(
-    tmp_path: Path,
-) -> None:
-    models = tmp_path / "local-models"
-    models.mkdir()
-    (models / "gufo-next.txt").write_text("c887aed9\n")
-    config = models / "llama-swap.gufo.yaml"
-    config.write_text(
-        "cmd: gufo-next serve --cache-disk /home/gufo/.cache/prompt-next/m\n"
-    )
-    proc, _ = _run_engine(tmp_path, "local_engine_drop_next\nlocal_engine_drop_next")
-    assert proc.returncode == 0, proc.stderr
-    assert (
-        config.read_text()
-        == "cmd: gufo serve --cache-disk /home/gufo/.cache/prompt/m\n"
-    )
-    assert not (models / "gufo-next.txt").exists()
-    assert proc.stdout.count("they now name gufo") == 1
-    text = (DEPLOY / "update-inner.sh").read_text()
-    drop = text.index("\n  local_engine_drop_next\n")
-    assert text.index("\n  local_engine_select\n") < drop
-    assert drop < text.index('local_engine_start "$_ready_final"')
 
 
 def test_retiring_is_a_quiet_no_op_on_a_clean_box(tmp_path: Path) -> None:
@@ -3068,6 +3048,114 @@ def test_select_survives_a_failed_build(tmp_path: Path) -> None:
     proc, _ = _run_engine(tmp_path, _SELECT, fail="build gufo", **_GUFO_INSTALLED)
     assert proc.returncode == 0, proc.stderr
     assert "did not build" in proc.stdout
+
+
+# The next Gufo, built beside the current one (GUFO_ENGINE_PLAN G8).
+
+_NEXT_SOURCE = "c887aed9 perf: upstream's own commit"
+_NEXT_BUILD = "build --target with-next -t jbrain2-gufo:local"
+
+
+def _marker(tmp_path: Path, text: str | None = None) -> Path:
+    marker = tmp_path / "local-models" / "gufo-next.txt"
+    marker.parent.mkdir(exist_ok=True)
+    if text is not None:
+        marker.write_text(text)
+    return marker
+
+
+def test_the_next_gufo_is_built_after_the_current_one_and_offered(
+    tmp_path: Path,
+) -> None:
+    marker = _marker(tmp_path)
+    proc, calls = _run_engine(
+        tmp_path,
+        _SELECT + '\necho "built:$GUFO_BUILT."',
+        next_build=_NEXT_SOURCE,
+        **_GUFO_INSTALLED,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert _idx(calls, "compose --profile gufo build gufo") < _idx(calls, _NEXT_BUILD)
+    assert marker.read_text() == f"{_NEXT_SOURCE}\n"
+    assert "built:1." in proc.stdout
+
+
+def test_a_next_gufo_that_does_not_build_leaves_the_current_one(tmp_path: Path) -> None:
+    """The engine every box runs is ready all the same, the api is told there is no
+    other to choose, and the next update can keep this engine up."""
+    marker = _marker(tmp_path, "an older next build\n")
+    proc, _ = _run_engine(
+        tmp_path,
+        _SELECT + '\necho "built:$GUFO_BUILT."',
+        fail="with-next",
+        **_GUFO_INSTALLED,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "G=1" in proc.stdout and "built:1." in proc.stdout
+    assert "the next Gufo did not build" in proc.stdout
+    assert not marker.exists()
+
+
+def test_a_failed_current_build_keeps_whatever_its_old_image_holds(
+    tmp_path: Path,
+) -> None:
+    marker = _marker(tmp_path)
+    proc, calls = _run_engine(
+        tmp_path,
+        _SELECT,
+        fail="compose --profile gufo build",
+        next_build=_NEXT_SOURCE,
+        **_GUFO_INSTALLED,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not any(_NEXT_BUILD in c for c in calls), "it would replace the old image"
+    assert marker.exists()
+
+
+def test_no_next_gufo_is_offered_while_the_image_is_being_built(tmp_path: Path) -> None:
+    """An updater that dies mid-build has moved the tag off the image that had it."""
+    _marker(tmp_path, _NEXT_SOURCE)
+    proc, _ = _run_engine(
+        tmp_path,
+        "LOCAL_ENGINE_BUILD_RUNNER=seen\nseen() { ls local-models; }\n_le_build_images",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "gufo-next.txt" not in proc.stdout
+
+
+def test_uninstalling_gufo_drops_the_next_builds_marker(tmp_path: Path) -> None:
+    marker = _marker(tmp_path, _NEXT_SOURCE)
+    proc, _ = _run_engine(tmp_path, _SELECT)
+    assert proc.returncode == 0, proc.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("next_build", "restarts"), [("", True), (_NEXT_SOURCE, False)]
+)
+def test_a_rebuild_that_lost_the_next_gufo_has_the_api_go_back(
+    tmp_path: Path, next_build: str, restarts: bool
+) -> None:
+    """Otherwise the gateway would start a program the image no longer has."""
+    _marker(tmp_path, _NEXT_SOURCE)
+    config = tmp_path / "local-models" / "llama-swap.gufo.yaml"
+    config.write_text("cmd: gufo-next serve\n")
+    _, calls = _run_engine(
+        tmp_path,
+        "local_engine_rebuild",
+        running="gufo",
+        next_build=next_build,
+        **_GUFO_INSTALLED,
+    )
+    assert any(c == "compose restart api" for c in calls) is restarts
+    if restarts:
+        assert _idx(calls, "compose restart api") < _idx(calls, "up -d --no-build")
+
+
+def test_the_marker_is_the_file_the_api_reads() -> None:
+    engine = (DEPLOY.parent / "backend/src/jbrain/llm/engine.py").read_text()
+    assert 'GUFO_NEXT_MARKER = "gufo-next.txt"' in engine
+    assert "local-models/gufo-next.txt" in LOCAL_ENGINE.read_text()
 
 
 # update-inner.sh's wiring of the helpers.
