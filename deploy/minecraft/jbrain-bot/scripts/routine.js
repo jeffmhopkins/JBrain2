@@ -965,6 +965,16 @@ export const learn = (s, answer, st) => {
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
   st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
+  // Out of a cave by the walk home, whose end has home's height: climbs allowed, as the
+  // pickaxe is still whole. Its own count, not the walks' faults: one it can't make stops
+  // the run saying why.
+  if (s.cave && s.verb === "go_to" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    if (status === "done") {
+      st.in_cave = false;
+      st.cave_tries = 0;
+    } else if ((st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
+    return;
+  }
   st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
   if (st.walks >= WALKS_MAX) {
     st.halt = `it walked ${st.walks} times in a row and did nothing else: ${s.why || JSON.stringify(s.args)}`;
@@ -1224,12 +1234,7 @@ export const learn = (s, answer, st) => {
     st.sites_skipped = (st.sites_skipped ?? 0) + 1;
     st.in_cave = true;
   }
-  // Out of the cave by the walk home, whose end has home's height: climbs allowed, as
-  // the pickaxe is still whole. One it can't make stops the run, saying why.
-  if (s.cave && s.verb === "go_to" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
-    if (status === "done") st.in_cave = false;
-    else if ((st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
-  }
+
   // A working day: tonight's putting away is still to come.
   if (s.verb === "strip_mine" || s.verb === "mine_to") st.stored_tonight = false;
   if (s.verb === "sleep" && status !== "done") {
@@ -1239,6 +1244,9 @@ export const learn = (s, answer, st) => {
     st.hole_next = true;
     st.pause = true;
   } else if (s.verb === "respawn" && status === "done") {
+    // Back by its bed: out of any cave.
+    st.in_cave = false;
+    st.cave_tries = 0;
     // Back at the bed, its kit restored: any site walk is to start again.
     st.deaths += 1;
     st.at_site = -1;

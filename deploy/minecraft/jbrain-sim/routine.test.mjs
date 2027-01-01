@@ -217,7 +217,7 @@ test("a site walk that ends in a cave far under home's level skips that site", (
   assert.deepEqual([next.verb, next.site], ["go_to", 1]);
   assert.deepEqual([next.args.x, next.args.z], [r.site(HOME.bed, 1).x + 0.5, r.site(HOME.bed, 1).z + 0.5]);
   // A cave it can't climb out of stops the run, saying so.
-  const st3 = state();
+  const st3 = state({ fails: 2 });
   r.decide(obs(), st3);
   r.learn(walk, { status: "done", outcome: "arrived", at: { x: 90.5, y: 40, z: 211.5 } }, st3);
   for (let i = 0; i < r.CAVE_TRIES; i++) {
