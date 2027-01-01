@@ -215,7 +215,11 @@ def test_a_photo_is_sniffed_fitted_and_removable(client: Box) -> None:
     assert test_client.post("/api/themes/mine-a/background/shuffle", json={}).json() == {
         "image_id": image_id
     }
-    for bad in ({"session_id": "../x"}, {"showing": "../x"}):
+    with_view = {"session_id": "s2", "view": "research"}
+    assert test_client.post("/api/themes/mine-a/background/pick", json=with_view).json() == {
+        "image_id": image_id
+    }
+    for bad in ({"session_id": "../x"}, {"showing": "../x"}, {"view": "Research!"}):
         url = "/api/themes/mine-a/background/shuffle"
         assert test_client.post(url, json=bad).status_code == 422
     gone = test_client.delete(f"/api/themes/mine-a/background/{image_id}")

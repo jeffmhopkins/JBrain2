@@ -262,12 +262,12 @@ describe("HomeScreen mode scoping", () => {
   it("Entry's note stream wears the theme's picture, and a long-press shuffles it", async () => {
     const pic = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
     const asked: string[] = [];
-    vi.spyOn(api, "pickThemePicture").mockImplementation(async (_id, session) => {
-      asked.push(`pick ${session}`);
+    vi.spyOn(api, "pickThemePicture").mockImplementation(async (_id, session, view) => {
+      asked.push(`pick ${session} ${view}`);
       return pic(1);
     });
-    vi.spyOn(api, "shuffleThemePicture").mockImplementation(async (_id, session) => {
-      asked.push(`shuffle ${session}`);
+    vi.spyOn(api, "shuffleThemePicture").mockImplementation(async (_id, session, _showing, view) => {
+      asked.push(`shuffle ${session} ${view}`);
       return pic(2);
     });
     const theme = {
@@ -285,21 +285,21 @@ describe("HomeScreen mode scoping", () => {
       fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
       const shell = document.querySelector(".bg-shell") as HTMLElement;
       expect(shell).toHaveClass("has-bg");
-      await waitFor(() => expect(asked).toEqual(["pick notes-list"]));
+      await waitFor(() => expect(asked).toEqual(["pick notes-list notes"]));
       vi.useFakeTimers();
       // The empty line is text to select, not the picture.
       const empty = screen.getByText("Nothing captured yet — write your first entry below.");
       fireEvent.pointerDown(empty, { clientX: 5, clientY: 5 });
       act(() => vi.advanceTimersByTime(600));
       fireEvent.pointerUp(empty);
-      expect(asked).toEqual(["pick notes-list"]);
+      expect(asked).toEqual(["pick notes-list notes"]);
       fireEvent.pointerDown(shell.querySelector(".stream") as HTMLElement, {
         clientX: 5,
         clientY: 5,
       });
       act(() => vi.advanceTimersByTime(600));
       vi.useRealTimers();
-      expect(asked).toEqual(["pick notes-list", "shuffle notes-list"]);
+      expect(asked).toEqual(["pick notes-list notes", "shuffle notes-list notes"]);
       // Kept as the list's own, so it holds the next time Entry opens.
       await waitFor(() =>
         expect(JSON.parse(localStorage.getItem("jbrain.theme.picks") ?? "{}")).toMatchObject({

@@ -1,6 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatBackdropLayer, FADE_MS } from "./ChatBackdropLayer";
+import { ChatBackdropLayer, FADE_MS, forgetLastBackdrop } from "./ChatBackdropLayer";
 
 // Pictures "load" when the test says so.
 const pending = new Map<string, () => void>();
@@ -34,6 +34,7 @@ const pics = () =>
 
 let reduced = false;
 beforeEach(() => {
+  forgetLastBackdrop();
   pending.clear();
   reduced = false;
   vi.useFakeTimers({ toFake: ["setTimeout"] });
@@ -49,6 +50,24 @@ afterEach(() => {
 });
 
 describe("ChatBackdropLayer", () => {
+  it("fades in from the last view's picture when another view mounts its own", async () => {
+    const first = render(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
+    first.unmount();
+    // Entry's notes list takes over from Research: it starts on Research's picture.
+    render(<ChatBackdropLayer backdrop={{ url: "/n", dim: 40 }} />);
+    expect(pics()).toEqual([{ url: "/a", shown: true }]);
+    load("/n");
+    await frames();
+    expect(pics()).toEqual([
+      { url: "/a", shown: true },
+      { url: "/n", shown: true },
+    ]);
+    await act(async () => {
+      vi.advanceTimersByTime(FADE_MS);
+    });
+    expect(pics()).toEqual([{ url: "/n", shown: true }]);
+  });
+
   it("fades a new picture in over the old one only once it has loaded", async () => {
     const { rerender } = render(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
     expect(pics()).toEqual([{ url: "/a", shown: true }]);

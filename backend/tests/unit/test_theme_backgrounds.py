@@ -198,6 +198,39 @@ async def test_a_long_press_gives_a_chat_another_picture_and_a_new_chat_its_next
     assert await store.shuffle(CTX, "mine-a", "s1") == _uuid(9)
 
 
+async def test_a_view_is_not_given_any_of_its_last_three_again(store: ThemeStore) -> None:
+    await store.put(CTX, "mine-a", _body(dim=40))
+    five = [_uuid(n) for n in range(1, 6)]
+    await store.change_pictures(CTX, "mine-a", lambda _: five)
+    given: list[str] = []
+    for n in range(40):
+        image = await store.pick(CTX, "mine-a", f"r{n}", "research")
+        assert image is not None and image not in given[-3:]
+        given.append(image)
+    assert len(set(given)) == 5  # at random, not one fixed loop of four
+    # The long-press skips them too, and its pick counts toward the view's three.
+    for _ in range(20):
+        got = await store.shuffle(CTX, "mine-a", "r0", None, "research")
+        assert got is not None and got not in given[-3:]
+        given.append(got)
+    # Another view keeps its own three.
+    brain = [await store.pick(CTX, "mine-a", f"b{n}", "fullbrain") for n in range(3)]
+    assert len(set(brain)) == 3
+
+
+async def test_a_small_set_lets_the_oldest_of_the_three_back_first(store: ThemeStore) -> None:
+    await store.put(CTX, "mine-a", _body(dim=40))
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(1), _uuid(2), _uuid(3)])
+    given = [await store.pick(CTX, "mine-a", f"s{n}", "notes") for n in range(12)]
+    # Three pictures can't skip the last three: each is only kept off the last two.
+    for n in range(2, 12):
+        assert given[n] not in given[n - 2 : n]
+    # A set of one has nothing else to give.
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(9)])
+    assert await store.pick(CTX, "mine-a", "one", "notes") == _uuid(9)
+    assert await store.shuffle(CTX, "mine-a", "one", None, "notes") == _uuid(9)
+
+
 async def test_changing_a_gone_themes_pictures_says_so(store: ThemeStore) -> None:
     with pytest.raises(NoSuchTheme):
         await store.change_pictures(CTX, "mine-a", lambda old: old)

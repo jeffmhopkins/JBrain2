@@ -36,6 +36,13 @@ from jbrain.theme_series import Palette, Vary
 # oldest first, since a jsonb object sorts its keys and the cap must drop the oldest.
 PICKS_KEY = "theme_bg_picks"
 PICKS_MAX = 2000
+# The last pictures each view was given under each theme ({"<theme id>/<view>": [image id,
+# newest first]}): a new pick skips them while the set has others (owner, 2027-01-01, "not one
+# of the last three backgrounds we have used on that same view"). A view is a surface (Research,
+# Brain, a note, the notes list), so switching chats there doesn't bring one straight back.
+RECENT_KEY = "theme_bg_recent"
+RECENT_KEPT = 3
+VIEW_PATTERN = r"^[a-z]{1,16}$"
 
 # Mirrors COLOR_KEYS in frontend/src/themeColors.ts; the CSS token each one sets is `--<key>`.
 COLOR_KEYS = frozenset(
@@ -278,9 +285,12 @@ class ThemeStore:
             await self._save(ctx, themes)
             return themes, [i for i in before if i not in after]
 
-    async def pick(self, ctx: SessionContext, theme_id: str, session_id: str) -> str | None:
-        """The picture a conversation wears: the one it already has, or the theme's next.
-        None when the theme has no pictures."""
+    async def pick(
+        self, ctx: SessionContext, theme_id: str, session_id: str, view: str | None = None
+    ) -> str | None:
+        """The picture a conversation wears: the one it already has, or the theme's next,
+        unless the view had that one lately. The next is then drawn at random for the chat
+        after. None when the theme has no pictures."""
         key = f"{theme_id}/{session_id}"
         async with self._lock:
             picks = await self.picks(ctx)
@@ -291,11 +301,18 @@ class ThemeStore:
             if theme is None or theme.background is None or not theme.background.images:
                 return None
             bg = theme.background
+            recent = await self._recent(ctx)
+            lately = recent.get(f"{theme_id}/{view}", []) if view else []
             image = bg.images[bg.next % len(bg.images)]
-            theme.background = bg.model_copy(update={"next": (bg.next + 1) % len(bg.images)})
+            if image in lately[:RECENT_KEPT]:
+                image = _choose(bg.images, set(), lately)
+            after = _choose(bg.images, {image}, lately)
+            theme.background = bg.model_copy(update={"next": bg.images.index(after)})
             await self._save(ctx, themes)
             picks[key] = image
             await self._save_picks(ctx, picks)
+            if view:
+                await self._note_recent(ctx, recent, f"{theme_id}/{view}", image)
             return image
 
     async def shuffle(
@@ -304,6 +321,7 @@ class ThemeStore:
         theme_id: str,
         session_id: str | None,
         showing: str | None = None,
+        view: str | None = None,
     ) -> str | None:
         """A new picture at random from the set, never the one showing (long-press on the
         chat's background). A saved chat keeps it as its own; a chat not saved yet moves the
@@ -320,12 +338,16 @@ class ThemeStore:
             held = picks.get(key) if key else bg.images[bg.next % len(bg.images)]
             # Nor what the phone shows, which may not be the box's yet (a first pick still in
             # flight, or another phone's shuffle), while the set has a third to give.
-            others = (
-                [i for i in bg.images if i not in (held, showing)]
-                or [i for i in bg.images if i != held]
-                or bg.images
-            )
-            image = random.choice(others)  # noqa: S311 - a picture, not a secret
+            avoid = {i for i in (held, showing) if i}
+            if len([i for i in bg.images if i not in avoid]) == 0:
+                avoid = {held} if held else set()
+            recent = await self._recent(ctx)
+            lately = recent.get(f"{theme_id}/{view}", []) if view else []
+            image = _choose(bg.images, avoid, lately)
+            # An unsaved chat's is noted when its first message picks it, not now, or that
+            # pick would take it for one the view just had.
+            if view and key:
+                await self._note_recent(ctx, recent, f"{theme_id}/{view}", image)
             if key:
                 picks.pop(key, None)
                 picks[key] = image
@@ -334,6 +356,21 @@ class ThemeStore:
                 theme.background = bg.model_copy(update={"next": bg.images.index(image)})
                 await self._save(ctx, themes)
             return image
+
+    async def _recent(self, ctx: SessionContext) -> dict[str, list[str]]:
+        raw = await self._settings().get(ctx, RECENT_KEY, {})
+        out: dict[str, list[str]] = {}
+        for k, v in cast(dict[Any, Any], raw).items() if isinstance(raw, dict) else []:
+            if isinstance(k, str) and isinstance(v, list):
+                out[k] = [i for i in cast(list[Any], v) if isinstance(i, str)][:RECENT_KEPT]
+        return out
+
+    async def _note_recent(
+        self, ctx: SessionContext, recent: dict[str, list[str]], key: str, image: str
+    ) -> None:
+        # Held under the caller's lock.
+        recent[key] = [image, *(i for i in recent.get(key, []) if i != image)][:RECENT_KEPT]
+        await self._settings().upsert(ctx, RECENT_KEY, recent)
 
     async def drop_picks(self, ctx: SessionContext, image_id: str) -> None:
         """Take a picture off every conversation wearing it; each gets the set's next."""
@@ -365,3 +402,14 @@ class ThemeStore:
             if t.background:
                 used.update(t.background.images)
         return used
+
+
+def _choose(images: list[str], avoid: set[str], lately: list[str]) -> str:
+    """A picture at random from `images`, never one in `avoid`, and none of the view's last
+    RECENT_KEPT while the set has others; a small set lets the oldest of those back first."""
+    pool = [i for i in images if i not in avoid] or images
+    for kept in range(min(RECENT_KEPT, len(lately)), -1, -1):
+        fresh = [i for i in pool if i not in lately[:kept]]
+        if fresh:
+            return random.choice(fresh)  # noqa: S311 - a picture, not a secret
+    return random.choice(pool)  # noqa: S311

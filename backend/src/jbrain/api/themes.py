@@ -37,6 +37,7 @@ from jbrain.theme_store import (
     IDEA_MAX,
     IMAGE_ID_PATTERN,
     MAX_THEMES,
+    VIEW_PATTERN,
     NoSuchTheme,
     Size,
     ThemeBody,
@@ -352,6 +353,8 @@ class PickBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    # The surface the chat is on, so a new pick skips what it had lately.
+    view: str | None = Field(default=None, pattern=VIEW_PATTERN)
 
 
 class Pick(BaseModel):
@@ -364,7 +367,8 @@ async def pick(
 ) -> Pick:
     """The picture this conversation wears: the one it was given, or the theme's next, so
     every open chat has its own and keeps it."""
-    return Pick(image_id=await store.pick(ctx_for(principal), theme_id, body.session_id))
+    image = await store.pick(ctx_for(principal), theme_id, body.session_id, body.view)
+    return Pick(image_id=image)
 
 
 class ShuffleBody(BaseModel):
@@ -376,6 +380,7 @@ class ShuffleBody(BaseModel):
     # The picture this phone shows, which may not be the box's yet (a first pick in flight,
     # or another phone's shuffle): the new one is never it either.
     showing: str | None = Field(default=None, pattern=IMAGE_ID_PATTERN)
+    view: str | None = Field(default=None, pattern=VIEW_PATTERN)
 
 
 @router.post("/themes/{theme_id}/background/shuffle")
@@ -384,7 +389,9 @@ async def shuffle(
 ) -> Pick:
     """Another picture from the set for this conversation, at random (long-press on the
     chat's background); with no session, for the next new chat."""
-    image = await store.shuffle(ctx_for(principal), theme_id, body.session_id, body.showing)
+    image = await store.shuffle(
+        ctx_for(principal), theme_id, body.session_id, body.showing, body.view
+    )
     return Pick(image_id=image)
 
 

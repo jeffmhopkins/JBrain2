@@ -43,10 +43,25 @@ function preload(url: string): Promise<void> {
   });
 }
 
+// The picture the last layer on screen showed. A view mounts its own layer (Entry's notes
+// list and a note's chat are other screens than Research and Brain's), so a new layer starts
+// from this and fades to its own, just as switching between Research and Brain does.
+let lastShown: { url: string; dim: number } | null = null;
+
+/** Tests only: start as if no picture had been shown yet. */
+export function forgetLastBackdrop(): void {
+  lastShown = null;
+}
+
 export function ChatBackdropLayer({ backdrop }: { backdrop: Backdrop }): ReactNode {
-  const [layers, setLayers] = useState<Layer[]>(() => [
-    { key: 0, url: backdrop.url, dim: backdrop.dim, shown: true },
-  ]);
+  const [layers, setLayers] = useState<Layer[]>(() => {
+    const from = lastShown ?? backdrop;
+    return [{ key: 0, url: from.url, dim: from.dim, shown: true }];
+  });
+  useEffect(() => {
+    const top = layers.findLast((l) => l.shown);
+    if (top) lastShown = { url: top.url, dim: top.dim };
+  }, [layers]);
   const next = useRef(1);
   const want = useRef(backdrop.url);
 

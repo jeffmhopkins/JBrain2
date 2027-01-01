@@ -105,6 +105,9 @@ import { rememberVoiceNames } from "../voices";
 
 /** Where an artifact stands in the work: a finished piece, an approved part a final was
  * built from, or (unmarked) a draft. */
+/** The surface a chat background is shown on: each skips the pictures it had lately. */
+export type BackdropView = "research" | "fullbrain" | "entry" | "notes";
+
 export type ArtifactRole = "" | "final" | "source";
 
 /** A name, note and Final / Source mark on one of a chat's artifacts (`agent/artifacts.ts`
@@ -9443,10 +9446,14 @@ export const api = {
   },
 
   /** The picture a conversation wears under a theme: the one it has, or the set's next. */
-  async pickThemePicture(id: string, sessionId: string): Promise<string | null> {
+  async pickThemePicture(
+    id: string,
+    sessionId: string,
+    view?: BackdropView,
+  ): Promise<string | null> {
     const response = await request(
       `/api/themes/${encodeURIComponent(id)}/background/pick`,
-      jsonInit("POST", { session_id: sessionId }),
+      jsonInit("POST", { session_id: sessionId, ...(view ? { view } : {}) }),
     );
     return ((await response.json()) as { image_id: string | null }).image_id;
   },
@@ -9457,12 +9464,14 @@ export const api = {
     id: string,
     sessionId: string | null,
     showing?: string,
+    view?: BackdropView,
   ): Promise<string | null> {
     const response = await request(
       `/api/themes/${encodeURIComponent(id)}/background/shuffle`,
       jsonInit("POST", {
         ...(sessionId ? { session_id: sessionId } : {}),
         ...(showing ? { showing } : {}),
+        ...(view ? { view } : {}),
       }),
     );
     return ((await response.json()) as { image_id: string | null }).image_id;

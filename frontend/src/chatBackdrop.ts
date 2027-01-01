@@ -4,7 +4,7 @@
 // chat opens with its picture already painted.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, generatedImageUrl } from "./api/client";
+import { type BackdropView, api, generatedImageUrl } from "./api/client";
 import { THEME_EVENT, currentThemeId, themeById } from "./theme";
 import type { Theme } from "./themeColors";
 import { syncOwnThemes } from "./themeSync";
@@ -60,7 +60,7 @@ export function phoneSize(): { w: number; h: number } {
  * none. A chat not saved yet shows the set's next picture, the one the box will most likely
  * give it, so a first message rarely changes it.
  */
-export function useChatBackdrop(sessionId: string | null): Backdrop | null {
+export function useChatBackdrop(sessionId: string | null, view?: BackdropView): Backdrop | null {
   const [theme, setTheme] = useState(wornTheme);
   const [, bump] = useState(0);
   // Counts this chat's asks: an answer is kept only if no later ask went out, so a first pick
@@ -87,7 +87,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
     const fresh = cached === undefined;
     const ask = ++asks.current;
     api
-      .pickThemePicture(theme.id, sessionId)
+      .pickThemePicture(theme.id, sessionId, view)
       .then((imageId) => {
         if (ask !== asks.current) return;
         keepPick(key, imageId);
@@ -103,7 +103,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
     return () => {
       live = false;
     };
-  }, [theme, key, sessionId, images.length, stale, cached]);
+  }, [theme, key, sessionId, images.length, stale, cached, view]);
 
   const themeId = theme?.id;
   // Before the box answers (or for a chat not saved yet), the one it will most likely give.
@@ -113,7 +113,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
     if (!themeId) return;
     const ask = ++asks.current;
     api
-      .shuffleThemePicture(themeId, sessionId, imageId)
+      .shuffleThemePicture(themeId, sessionId, imageId, view)
       .then((imageId) => {
         if (!imageId || ask !== asks.current) return;
         if (sessionId) {
@@ -128,7 +128,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
       .catch(() => {
         // Offline or the box is down: the picture stays.
       });
-  }, [themeId, sessionId, imageId]);
+  }, [themeId, sessionId, imageId, view]);
 
   return bg && imageId ? { url: generatedImageUrl(imageId), dim: bg.dim, shuffle } : null;
 }

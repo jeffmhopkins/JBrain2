@@ -503,7 +503,10 @@ export function HomeScreen({
   const locationAccess = useLocationAccess(fb, conversational);
   // The theme's picture behind the open chat, the same one every time this chat opens. The
   // notes list wears one of its own, kept under a fixed key the way a chat's is.
-  const backdrop = useChatBackdrop(conversational ? (fb.active?.id ?? null) : NOTES_BACKDROP);
+  const backdrop = useChatBackdrop(
+    conversational ? (fb.active?.id ?? null) : NOTES_BACKDROP,
+    convMode ?? "notes",
+  );
   const streamPress = useBackgroundLongPress(backdrop?.shuffle);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
