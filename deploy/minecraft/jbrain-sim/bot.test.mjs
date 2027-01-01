@@ -977,6 +977,44 @@ test("a death ends the verb and blocks the next one, and respawn brings no copy 
   assert.equal(last().why, "the bot isn't dead");
 });
 
+test("a new world's spawn at the build limit: spawned and respawned on the ground under it", () => {
+  const was = world.getDefaultSpawnLocation;
+  world.getDefaultSpawnLocation = () => ({ x: 0, y: 320, z: 0 });
+  try {
+    send({ op: "despawn", id: "d0" });
+    const bot = spawn();
+    assert.equal(bot.location.y, 64);
+    // The game's respawn, with no bed: at the world spawn, high over the ground.
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 0.5, y: 320, z: 0.5 };
+      return true;
+    };
+    sim.die(bot);
+    send({ op: "respawn", id: "r" });
+    sim.advance(3);
+    assert.deepEqual(bot.location, { x: 0.5, y: 64, z: 0.5 });
+    // On the ground already (by its bed): left where it stands.
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 3.5, y: 65, z: 0.5 };
+      return true;
+    };
+    let moved = 0;
+    const tp = bot.teleport.bind(bot);
+    bot.teleport = (l) => {
+      moved += 1;
+      return tp(l);
+    };
+    sim.die(bot);
+    send({ op: "respawn", id: "r2" });
+    sim.advance(3);
+    assert.deepEqual([moved, bot.location.y], [0, 65]);
+  } finally {
+    world.getDefaultSpawnLocation = was;
+  }
+});
+
 test("with keepInventory on, a death keeps the record, and the body keeps its own things", () => {
   const bot = spawn();
   sim.rules.keepInventory = true;

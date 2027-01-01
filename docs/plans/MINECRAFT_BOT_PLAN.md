@@ -1326,6 +1326,15 @@ sleep in a bed at all.
     side to dig a way out"), so it hunted sheep in the dark and died four times. A homeless
     bot with no bed now stops at dusk and digs in at nightfall. A refused hole moves it 8
     blocks and tries again, up to four spots a night, none of them counted as a fault.
+  - **A new world each trial (Jeff, 2027-01-01: "start it with a new seed every single
+    time to randomize it").** Slots 4 and 5 take turns over the debug API. The one not
+    loaded is made or reset with a random seed and loaded once to generate it. The other
+    is loaded back so the new `level.dat` is free, Beta APIs and the bot's switch go on,
+    and the new world is loaded. It is three restarts, each refused while anyone is on.
+    Turning Beta APIs on at generation, in one step, is the gap to design out. On the
+    first new world (seed 437413341) the world spawn stood at y 320, the build limit. The
+    bot, spawned and respawned there with no bed, fell and died three times. A spawn or
+    respawn more than 3 over its column's top block is now set down on it.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
