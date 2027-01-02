@@ -1,6 +1,6 @@
 ---
 name: ocr
-version: 2
+version: 3
 permission: web
 cost_class: standard
 params:
@@ -14,7 +14,9 @@ params:
 Read the exact text out of an image or PDF the owner attached this chat, using the
 owner's on-box OCR — a deterministic engine, not a vision model. Prefer this over
 reading it by eye or with analyze_image whenever you need the LITERAL text: a screenshot of an error or a
-terminal, a receipt, a scanned document, a form, a code snippet. It transcribes
+terminal, a receipt, a scanned document, a form, a code snippet. For a PDF that has text of
+its own (a book, a report, an exported document), use `read_pdf` instead: it reads that text
+exactly and at once, where this draws and transcribes every page. It transcribes
 verbatim and never guesses or paraphrases, so it will not invent text the way a
 vision model can. Pass source_attachment_id (the id from the "[attached …]" line); a
 PDF is read page by page. Returns the transcribed text; it inserts nothing and shows

@@ -16,7 +16,7 @@ import structlog
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.ingest.imageprep import pdf_page_images
+from jbrain.ingest.imageprep import MAX_PDF_PAGES, pdf_pages_without_text
 from jbrain.storage import BlobStore
 from jbrain.vision import OcrServiceError, RapidOcrClient
 
@@ -64,11 +64,20 @@ def build_ocr_handlers(
         except FileNotFoundError:
             return "That file is no longer available."
         try:
-            text = (
-                await _ocr_pdf(rapidocr, data)
-                if is_pdf
-                else (await rapidocr.ocr(data, info.media_type)).text
-            )
+            if is_pdf:
+                text = await _ocr_pdf(rapidocr, data)
+                if text is None:
+                    # A PDF that carries its text is read exactly and at once; OCR drew and
+                    # transcribed a 340-page book at two seconds a page and stopped at page
+                    # 200 (owner, 2027-01-02).
+                    return ToolOutput(
+                        f'"{info.filename}" carries its own text, so read it with read_pdf'
+                        f" (source_attachment_id={attachment_id}): exact, and at once. ocr is"
+                        " for pictures and scanned pages.",
+                        result_brief="has its own text",
+                    )
+            else:
+                text = (await rapidocr.ocr(data, info.media_type)).text
         except OcrServiceError as exc:
             log.warning("ocr_tool_unavailable", error=str(exc))
             return _UNAVAILABLE
@@ -93,12 +102,28 @@ def build_ocr_handlers(
     return {"ocr": ocr_tool}
 
 
-async def _ocr_pdf(rapidocr: RapidOcrClient, data: bytes) -> str:
-    """OCR a PDF page by page, each page anchored, so a multi-page scan reads in order."""
-    images = await asyncio.to_thread(pdf_page_images, data)
+async def _ocr_pdf(rapidocr: RapidOcrClient, data: bytes) -> str | None:
+    """OCR the pages of a PDF that carry no text of their own, each anchored by its page
+    number, so a scan reads in order and a scanned insert in a book costs one page, not the
+    book. None when every page has its own text. Says which pages it left to `read_pdf`, and
+    which it could not reach, so the rest is not taken as read."""
+    images, with_text, skipped, total = await asyncio.to_thread(pdf_pages_without_text, data)
+    if not images and with_text and not skipped and total <= MAX_PDF_PAGES:
+        return None
     parts: list[str] = []
-    for number, png in enumerate(images, start=1):
+    for number, png in images:
         page = (await rapidocr.ocr(png, "image/png")).text.strip()
         if page:
             parts.append(f"[page {number}]\n{page}")
+    if with_text:
+        parts.append(
+            f"[{with_text} pages carry their own text and were not OCR'd; read_pdf reads them]"
+        )
+    if skipped:
+        parts.append(f"[{skipped} scanned pages were past the memory cap and were not read]")
+    if total > MAX_PDF_PAGES:
+        parts.append(
+            f"[ocr reaches pages 1-{MAX_PDF_PAGES} of {total}; scanned pages after"
+            f" {MAX_PDF_PAGES} were not read]"
+        )
     return "\n\n".join(parts)

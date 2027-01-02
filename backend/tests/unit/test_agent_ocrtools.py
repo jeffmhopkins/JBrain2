@@ -160,3 +160,60 @@ async def test_a_decode_failure_degrades_to_an_actionable_message() -> None:
 
     out = await _tool(_Boom(), blobs, atts)({"source_attachment_id": ATT}, CTX)
     assert "couldn't read that file" in out and ("corrupt" in out or "password" in out)
+
+
+async def test_a_pdf_with_its_own_text_is_sent_to_read_pdf() -> None:
+    # A 340-page book went through OCR at two seconds a page (owner, 2027-01-02).
+    doc = pymupdf.open()
+    for text in ("chapter one", "chapter two"):
+        doc.new_page().insert_text((72, 72), text)
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(doc.tobytes())
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="book.pdf")
+    rapid = FakeRapid(OcrResult("never read", 0.9))
+    out = await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX)
+    assert "read_pdf" in str(out) and f"source_attachment_id={ATT}" in str(out)
+    assert rapid.calls == 0
+
+
+async def test_a_scan_past_the_page_cap_says_where_it_stopped(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from jbrain.agent import ocrtools
+
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(b"%PDF")
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="scan.pdf")
+    monkeypatch.setattr(
+        ocrtools, "pdf_pages_without_text", lambda data: ([(1, b"p1"), (2, b"p2")], 0, 0, 250)
+    )
+    rapid = FakeRapid(OcrResult("scanned words", 0.9))
+    out = await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX)
+    assert "[ocr reaches pages 1-200 of 250; scanned pages after 200 were not read]" in str(out)
+
+
+async def test_a_text_book_past_the_cap_is_not_sent_back_and_forth(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # Its first 200 pages carry text, its scans come later: ocr can't reach them, and says so
+    # instead of pointing at read_pdf, which would point back here.
+    from jbrain.agent import ocrtools
+
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(b"%PDF")
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="book.pdf")
+    monkeypatch.setattr(ocrtools, "pdf_pages_without_text", lambda data: ([], 200, 0, 340))
+    out = str(await _tool(FakeRapid(), blobs, atts)({"source_attachment_id": ATT}, CTX))
+    assert "scanned pages after 200 were not read" in out
+    assert "carries its own text" not in out
+
+
+async def test_a_book_with_a_scanned_insert_ocrs_only_that_page() -> None:
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "chapter one")
+    doc.new_page()  # a scanned plate: no text of its own
+    doc.new_page().insert_text((72, 72), "chapter two")
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(doc.tobytes())
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="book.pdf")
+    rapid = FakeRapid(OcrResult("plate caption", 0.9))
+    out = str(await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX))
+    assert rapid.calls == 1
+    assert "[page 2]\nplate caption" in out
+    assert "2 pages carry their own text and were not OCR'd; read_pdf reads them" in out

@@ -151,9 +151,10 @@ AUTHORED: dict[str, str] = {
         "happened with X', 'latest on Y'. Better than web_search for anything current."
     ),
     "ocr": (
-        "Read the exact text off an attached picture or PDF: a screenshot of an error, a "
-        "receipt, a scanned page."
+        "Read the exact text off an attached picture or scanned PDF: a screenshot of an error, "
+        "a receipt, a scanned page."
     ),
+    "read_pdf": ("Read an attached PDF's text by page: pages its note says are not read yet."),
     "portal_search": (
         "Search a state government website by name: 'is X registered in Florida', 'does X "
         "hold a Florida license'."

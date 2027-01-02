@@ -1777,9 +1777,32 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reads the **exact text** out of an attached image or PDF via the on-box RapidOCR sidecar — no
   vision model, no interpretation, no model swap, so it never invents or paraphrases text the way
   a model reading can. jerv prefers it over `analyze_image` when it needs a
-  **hallucination-proof** transcription with no description, or the text of a **PDF** (which
-  `analyze_image` does not read; a PDF is OCR'd page by page). It reads no KB data and surfaces no
-  card — jerv reports the text directly. The same RapidOCR engine also backs the ingest OCR
+  **hallucination-proof** transcription with no description, or the text of a **scanned PDF**
+  (which `analyze_image` does not read). On a PDF it OCRs only the pages with no text of their
+  own, so a scanned plate in a book costs one page; a PDF of at most 200 pages with text on
+  every page gets a pointer to `read_pdf` instead, and past 200 pages it says which scans it
+  cannot reach. It
+  reads no KB data and surfaces no card — jerv reports the text directly.
+
+  **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
+  ten pages, and jerv spent minutes OCRing the rest). The attaching turn shows the first
+  `MAX_PDF_PAGES` (10) pages as pictures with their text, then the text of the pages after them
+  as far as the turn's window has room for (`attachment_content.pdf_text_budget`: half the
+  window, less what the chat already fills and a 32k headroom, at 3.5 characters a token, with
+  a character past ASCII costed five by `pdfpages.text_cost`). A whole book goes in on a 1M
+  window; a small model gets its first pages, and a note names what is left with the call that
+  reads on. **`read_pdf`** reads an attached PDF of this chat by page range (`first_page`,
+  `last_page`), as much per call as the room left in the turn's context (`ToolContext.context`,
+  which the loop updates after each step and each read adds to at once), and says where and
+  why it stopped (a turn with no room left reads nothing and says to go on next turn); a
+  persona without the tool is told only what it was shown; pages with no text of their own are named for `ocr`. The inline text and a
+  turn's `read_pdf` results each stop at `MAX_PDF_TEXT_CHARS`, so the turn's replay record stays
+  under `chat_replay.MAX_WIRE_CHARS` and the follow-up keeps the book. The file is untrusted:
+  the text past the pictured pages, and every `read_pdf`, is read in `pdfpages`' isolated worker
+  (its own process, memory-capped, stopped at 20 s with what it read, killed at 30 s), each page
+  cut at 20,000 characters.
+
+  The RapidOCR engine behind `ocr` also backs the ingest OCR
   cross-validation, the `analyze_image` text-detector gate, and the jcode sandbox's always-on
   `ocr` shell helper (bridged through the api, like `web-search`).
 

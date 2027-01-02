@@ -146,6 +146,8 @@ ALWAYS_OFFERED = frozenset(
         "find_artifacts",
         "name_artifact",
         "ocr",
+        # A PDF the task run was given, read by page like ocr reads it.
+        "read_pdf",
         "pad_delete",
         "pad_edit",
         "pad_read",

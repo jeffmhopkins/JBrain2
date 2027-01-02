@@ -187,6 +187,7 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "read_note",
         "read_artifact",
         "ocr",
+        "read_pdf",
         "transcribe",
         "analyze_video",
         "analyze_stream",
@@ -550,6 +551,20 @@ class FigureGate:
     shows: dict[str, int] = field(default_factory=dict)
 
 
+@dataclass
+class ContextFill:
+    """How full the turn's context is, for a tool that sizes what it returns to the room left
+    (`read_pdf`): the model's window, and the prompt and output of the latest step, which the
+    loop updates as each step ends; a tool adds what it returned at once, since a round's calls
+    run together. No window is unknown, and such a tool keeps to a default (the sub-agent `run`
+    path passes none)."""
+
+    window: int | None = None
+    used: int = 0
+    # The PDF text `read_pdf` returned this turn, held to its per-turn cap.
+    pdf_chars: int = 0
+
+
 @dataclass(frozen=True)
 class ToolContext:
     """What a tool handler receives: the RLS scope its reads must run under, and
@@ -638,6 +653,8 @@ class ToolContext:
     location_access: LocationPass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
+    # The turn's context fill, updated by the loop between steps (`ContextFill`).
+    context: ContextFill = field(default_factory=ContextFill)
     # The persona's own closed allowlist, None for a wildcard persona (curator) and for
     # callers outside the loop. A tool the owner granted to one persona by name, past
     # that persona's read scopes (the food and weight logs for jerv), checks it here: a
@@ -2228,6 +2245,7 @@ class AgentLoop:
             shared_pads=self._shared_pads,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            context=ContextFill(context_window, context_seed),
             outside_reads=list(outside_seed),
         )
 
@@ -2479,6 +2497,7 @@ class AgentLoop:
             spent_call = _billable_tokens(turn)
             last_real_input = turn.usage.input_tokens  # floor for the next step's live ticks
             context_tokens = turn.usage.input_tokens + turn.usage.output_tokens
+            tool_ctx.context.used = context_tokens
             cost += spent_call
             if tree is not None:
                 tree.charge(spent_call)
@@ -3166,6 +3185,7 @@ class AgentLoop:
             cite_sources=cite_sources,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            context=ContextFill(context_window),
             outside_reads=list(outside_seed),
         )
         events: list[ChatEvent] = []
@@ -3198,6 +3218,7 @@ class AgentLoop:
             )
             spent = _billable_tokens(turn)
             budget[0] -= spent
+            tool_ctx.context.used = turn.usage.input_tokens + turn.usage.output_tokens
             if tree is not None:
                 tree.charge(spent)
             await self._record(idx, "model", "converse", ok=True, cost_tokens=spent)

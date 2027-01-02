@@ -85,6 +85,37 @@ def pdf_page_images(data: bytes) -> list[bytes]:
     return pages
 
 
+def pdf_pages_without_text(data: bytes) -> tuple[list[tuple[int, bytes]], int, int, int]:
+    """The pages among the first `MAX_PDF_PAGES` that carry no text of their own, each as
+    `(page number, PNG)` for OCR, with how many pages do carry text, how many without were past
+    the raster byte cap, and the file's page count.
+    A PDF with a text layer needs OCR only where it has none (a scanned insert, a figure); the
+    rest is read exactly by the agent's `read_pdf`. Same ceilings and posture as
+    `pdf_page_images`; an unreadable PDF yields nothing."""
+    pages: list[tuple[int, bytes]] = []
+    with_text = 0
+    skipped = 0
+    total = 0
+    raster = 0
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            total = doc.page_count
+            for index in range(min(total, MAX_PDF_PAGES)):
+                page = doc[index]
+                if page.get_text("text").strip():  # type: ignore[no-untyped-call]
+                    with_text += 1
+                    continue
+                if raster >= MAX_PDF_RASTER_BYTES:
+                    skipped += 1
+                    continue
+                png = page.get_pixmap(dpi=PDF_RENDER_DPI).tobytes("png")
+                raster += len(png)
+                pages.append((index + 1, png))
+    except Exception as exc:  # noqa: BLE001 — a bad file reads as no pages, as above
+        log.info("vision.pdf_rasterize_skipped", error=str(exc))
+    return pages, with_text, skipped, total
+
+
 def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
     """Return (possibly smaller) image bytes + media type for a vision call.
 

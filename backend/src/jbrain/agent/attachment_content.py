@@ -30,6 +30,13 @@ from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.db.session import SessionContext
 from jbrain.ingest.imageprep import upright_for_model
 from jbrain.llm import LlmImage
+from jbrain.pdfpages import (
+    PdfBusy,
+    PdfUnreadable,
+    cut_page_text,
+    text_cost,
+    text_isolated,
+)
 from jbrain.storage import BlobStore
 
 _log = logging.getLogger(__name__)
@@ -37,9 +44,25 @@ _log = logging.getLogger(__name__)
 # How many attachment ids one turn may reference — a graceful cap mirrored by the
 # request validator. Keeps a turn from ballooning the context with dozens of files.
 MAX_ATTACHMENTS_PER_TURN = 10
-# Per PDF, how many pages we rasterize + extract. A long PDF is truncated (with a
-# note appended) rather than flooding the vision context.
+# Per PDF, how many pages are drawn as pictures. Their text always comes along too; the text
+# of the pages after them comes while it fits `pdf_text_chars` (owner, 2027-01-02: "with 1
+# million [context] we should be able to actually load all of this book", after a 340-page
+# book reached jerv as its first ten pages and jerv spent minutes OCRing the rest).
 MAX_PDF_PAGES = 10
+# Prose runs nearer 4 characters a token; 3.5 is on the high side for English, and text past
+# ASCII is costed higher again (`pdfpages.text_cost`), so a book sized with it is not put into
+# a window it overflows.
+PDF_CHARS_PER_TOKEN = 3.5
+# A PDF's text may take at most this share of the turn's window: the chat, the tool results
+# and the answer need the rest.
+PDF_TEXT_SHARE = 0.5
+# Kept clear at the top of the window, as a replay keeps `chat_replay.FULL_HEADROOM_TOKENS`.
+PDF_HEADROOM_TOKENS = 32_768
+# The PDF text a turn's message carries, and (separately) what `read_pdf` may return in one
+# turn, in `text_cost` units. A turn's own messages and results are replayed on the next turn
+# only while its record stays under `chat_replay.MAX_WIRE_CHARS` (2M); the two together, with
+# their JSON escapes, stay under it, so the follow-up keeps the book it was asked about.
+MAX_PDF_TEXT_CHARS = 800_000
 # The overall image cap for one turn (images from images + PDF pages combined), so a
 # handful of multi-page PDFs can't exceed what the vision model should receive.
 MAX_IMAGES_PER_TURN = 20
@@ -57,6 +80,40 @@ MAX_PDF_PAGE_PIXELS = 4_000_000
 class _Converted:
     images: list[LlmImage]
     text_blocks: list[str]
+    # A PDF's page count and the pages drawn here with no text of their own; None otherwise.
+    pdf_pages: int | None = None
+    textless: tuple[int, ...] = ()
+    text_cost: int = 0
+
+
+def pdf_text_budget(context_window: int | None, context_used: int | None) -> int:
+    """How many characters of PDF text a turn may take: half the window, less what the chat
+    already fills and a headroom, capped at `MAX_PDF_TEXT_CHARS`. 0 with no window known, so
+    such a caller gets only the pages drawn as pictures, as before."""
+    if not context_window:
+        return 0
+    used = max(0, context_used or 0)
+    tokens = min(context_window * PDF_TEXT_SHARE, context_window - used - PDF_HEADROOM_TOKENS)
+    return max(0, min(MAX_PDF_TEXT_CHARS, int(tokens * PDF_CHARS_PER_TOKEN)))
+
+
+def page_ranges(numbers: Sequence[int]) -> str:
+    """`1, 3-5, 9` for pages 1, 3, 4, 5 and 9, in the order given."""
+    spans: list[tuple[int, int]] = []
+    for n in numbers:
+        if spans and n == spans[-1][1] + 1:
+            spans[-1] = (spans[-1][0], n)
+        else:
+            spans.append((n, n))
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+def textless_note(filename: str, pages: Sequence[int]) -> str:
+    """The line naming pages that carry no text of their own, which only `ocr` reads."""
+    return (
+        f"[{filename}]: page{'s' if len(pages) > 1 else ''} {page_ranges(pages)} carry no text"
+        " of their own (a scan or a picture); ocr reads those."
+    )
 
 
 def _image_block(info: AttachmentInfo, data: bytes, *, can_see_images: bool) -> _Converted:
@@ -137,31 +194,83 @@ def _media_block(info: AttachmentInfo, *, kind: str, transcribe_enabled: bool) -
 
 
 def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Converted:
-    """Each page (up to MAX_PDF_PAGES and the remaining image budget) → a PNG image
-    for vision AND its extracted text layer. Synchronous PyMuPDF work — the caller
-    runs it via asyncio.to_thread."""
+    """The first MAX_PDF_PAGES pages (within the remaining image budget) as PNG images for
+    vision, with their text. The pages after them are read in an isolated worker
+    (`_pdf_rest`). Synchronous PyMuPDF work — the caller runs it via asyncio.to_thread."""
     images: list[LlmImage] = []
     text_blocks: list[str] = []
+    textless: list[int] = []
+    cost = 0
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        page_cap = min(doc.page_count, MAX_PDF_PAGES)
-        for number in range(1, page_cap + 1):
+        total = doc.page_count
+        for number in range(1, min(total, MAX_PDF_PAGES) + 1):
             page = doc.load_page(number - 1)
             if len(images) < image_budget:
                 png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
-            page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
-            if page_text:
-                # The id rides the first label written, so a PDF whose first page is a
-                # scan or a cover still names it.
-                label = f"{info.filename}, page {number}" + (
-                    "" if text_blocks else f", id {info.id}"
-                )
-                text_blocks.append(f"[{label}]:\n{page_text}")
-        if doc.page_count > page_cap:
-            text_blocks.append(
-                f"[{info.filename}]: showing the first {page_cap} of {doc.page_count} pages."
+            page_text = cut_page_text(page.get_text("text").strip())  # type: ignore[no-untyped-call]
+            if not page_text:
+                textless.append(number)
+                continue
+            # The id rides the first label written, so a PDF whose first page is a scan or a
+            # cover still names it.
+            label = f"{info.filename}, page {number}" + ("" if text_blocks else f", id {info.id}")
+            text_blocks.append(f"[{label}]:\n{page_text}")
+            cost += text_cost(page_text)
+    return _Converted(images, text_blocks, total, tuple(textless), cost)
+
+
+async def _pdf_rest(
+    blobs: BlobStore,
+    info: AttachmentInfo,
+    converted: _Converted,
+    budget: int,
+    *,
+    can_read_pdf: bool,
+) -> tuple[list[str], int]:
+    """The text after the pictured pages, as far as `budget` goes, read in the isolated
+    worker (`pdfpages.text_isolated`: an uploaded or fetched PDF is untrusted, and a thread
+    reading it could be held for minutes), then the notes that say what is and is not read.
+    Returns the blocks to append and the budget they took."""
+    total = converted.pdf_pages or 0
+    drawn = min(total, MAX_PDF_PAGES)
+    blocks: list[str] = []
+    textless = list(converted.textless)
+    read_to, spent, why = drawn, 0, ""
+    if total > drawn and budget > 0:
+        try:
+            read = await text_isolated(
+                blobs.path_for(info.sha256), drawn + 1, None, budget, at_least_one=False
             )
-    return _Converted(images=images, text_blocks=text_blocks)
+        except (PdfBusy, PdfUnreadable):
+            _log.warning("attachment %s: the pages past the pictures could not be read", info.id)
+            why = " (the rest could not be read just now)"
+        else:
+            blocks = [f"[{info.filename}, page {n}]:\n{t}" for n, t in read.pages]
+            textless.extend(read.textless)
+            read_to = read.last
+            spent = sum(text_cost(t) for _n, t in read.pages)
+    if read_to < total and not can_read_pdf:
+        # A persona without the tool is told only what it has, never to call what it lacks.
+        blocks.append(
+            f"[{info.filename}]: showing the text of pages 1-{read_to} of {total}{why}; the"
+            " rest is not in front of you."
+        )
+    elif read_to < total:
+        blocks.append(
+            f"[{info.filename}, id {info.id}]: the text above is pages 1-{read_to} of {total}"
+            f"{why}. Pages {read_to + 1}-{total} are NOT read yet: call read_pdf with"
+            f" source_attachment_id={info.id} and first_page={read_to + 1} to read on, and"
+            " don't answer about those pages before you have."
+        )
+    elif total > drawn:
+        blocks.append(
+            f"[{info.filename}]: the text of all {total} pages is above; pages 1-{drawn} are"
+            " also shown as pictures."
+        )
+    if textless:
+        blocks.append(textless_note(info.filename, textless))
+    return blocks, spent
 
 
 def _page_matrix(page: pymupdf.Page) -> pymupdf.Matrix:
@@ -396,6 +505,8 @@ async def build_attachment_content(
     video_enabled: bool = False,
     watch_video: bool = False,
     inline_video_ids: frozenset[str] = frozenset(),
+    pdf_text_chars: int = 0,
+    can_read_pdf: bool = False,
 ) -> AttachmentContent:
     """The turn's attachments converted for the model, in request order.
 
@@ -419,6 +530,10 @@ async def build_attachment_content(
     `watch_video` (the turn's model watches video and holds watch_video) at watching it instead;
     `inline_video_ids` are videos the caller sends inline, whose note rides their anchor
     instead, so they get none here.
+
+    `pdf_text_chars` (`pdf_text_budget`) is how much PDF text past the pages drawn as pictures
+    the turn's window has room for, shared by the turn's PDFs in order; `can_read_pdf` (the
+    turn holds `read_pdf`) lets the note on what is left point at it.
     """
     direct_images: list[LlmImage] = []
     other_images: list[LlmImage] = []
@@ -482,6 +597,16 @@ async def build_attachment_content(
         else:
             other_images.extend(kept)
         text_blocks.extend(converted.text_blocks)
+        if converted.pdf_pages is not None:
+            rest, spent = await _pdf_rest(
+                blobs,
+                info,
+                converted,
+                max(0, pdf_text_chars - converted.text_cost),
+                can_read_pdf=can_read_pdf,
+            )
+            text_blocks.extend(rest)
+            pdf_text_chars = max(0, pdf_text_chars - converted.text_cost - spent)
     extra_text = ("\n\n".join(text_blocks)).strip()
     return AttachmentContent(
         direct_images, other_images, extra_text, image_infos, video_infos, media_infos

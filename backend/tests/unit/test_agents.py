@@ -178,6 +178,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "canvas",
             "crop_regions",
             "ocr",
+            "read_pdf",
             "read_artifact",
             "name_artifact",
             "find_artifacts",
@@ -923,9 +924,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v139: a video to check goes to a reviewer, which watches it.
         # v140: a web cite copies the marker its result names, never counts sources.
         # v141: an X post link is a plain link unless showing it is the point; then `![…](…)`.
+        # v142: a PDF's own text is read with read_pdf; ocr is for pictures and scans.
         "jerv": (
-            "agent-jerv-v141",
-            "201f2b70825ee9d7b0e6ab7e0bb4172f12bfe697f40d3ebfad4809495bf433ed",
+            "agent-jerv-v142",
+            "c0473db45becca498414d3ded2f0f0c63a50cedea12337d594addaaf688bb758",
         ),
         "archivist": (
             "agent-archivist-v16",
