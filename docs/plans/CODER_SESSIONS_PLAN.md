@@ -1655,6 +1655,10 @@ allowlist is unchanged.
   itself. Checked in Chromium through the real Caddyfile: the frame's origin is `null`, its
   socket carries `Origin: null` and no cookie, clicks send nothing until Take control, and
   a service-worker-controlled app still loads the frame from the network.
+- **Touch control** (2027-01-02): the frame takes a phone's touches itself (`vncTouch.ts`):
+  pinch zoom with a minimap, a trackpad pointer (or direct Tap) and a Left / Right /
+  Hold · drag / Keyboard strip, sent to noVNC as ordinary mouse events and keysyms over
+  the same fixed-shape messages (`vncMessages.ts`). See DESIGN.md, Coder, Desktop.
 - **Still to come in C6b**: the on-box sign-off.
 
 ### C5 — retire jcode

@@ -119,4 +119,111 @@ describe("DesktopPane", () => {
     unmount();
     await act(async () => resolve("late"));
   });
+
+  it("puts the touch controls under the desktop only while the owner has control", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} />);
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    expect(screen.queryByRole("button", { name: "Left" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+    fireEvent.click(screen.getByRole("button", { name: "Left" }));
+    expect(post).toHaveBeenLastCalledWith({ click: "left" }, "*");
+    fireEvent.click(screen.getByRole("button", { name: "Right" }));
+    expect(post).toHaveBeenLastCalledWith({ click: "right" }, "*");
+    fireEvent.click(screen.getByRole("button", { name: "Hold · drag" }));
+    expect(post).toHaveBeenLastCalledWith({ hold: true }, "*");
+    const letGo = screen.getByRole("button", { name: "Let go" });
+    expect(letGo).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(letGo);
+    expect(post).toHaveBeenLastCalledWith({ hold: false }, "*");
+    fireEvent.click(screen.getByRole("button", { name: "Pointer: trackpad" }));
+    expect(post).toHaveBeenLastCalledWith({ mode: "tap" }, "*");
+    expect(screen.getByRole("button", { name: "Pointer: tap to click" })).toHaveTextContent("Tap");
+    fireEvent.click(screen.getByRole("button", { name: "Give back control" }));
+    expect(screen.queryByRole("button", { name: "Left" })).toBeNull();
+  });
+
+  it("shows how far the owner pinched in and fits back on a tap", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} />);
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    fromFrame({ kind: "zoom", level: 2.5 });
+    fromFrame({ kind: "zoom", level: 99 });
+    const fit = screen.getByRole("button", { name: "Zoom to fit" });
+    expect(fit).toHaveTextContent("2.5× · Fit");
+    fireEvent.click(fit);
+    expect(post).toHaveBeenLastCalledWith({ fit: true }, "*");
+    fromFrame({ kind: "zoom", level: 1 });
+    expect(screen.queryByRole("button", { name: "Zoom to fit" })).toBeNull();
+  });
+
+  it("tells a new frame the pointer mode the owner picked", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} startInControl />);
+    await waitFor(frameOf);
+    fromFrame({ kind: "connected" });
+    fireEvent.click(screen.getByRole("button", { name: "Pointer: trackpad" }));
+    fromFrame({ kind: "closed", code: 1006 });
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    expect(post).toHaveBeenCalledWith({ mode: "tap" }, "*");
+    expect(post).toHaveBeenLastCalledWith({ control: true }, "*");
+  });
+
+  it("types what the keyboard box gains, and undoes what it loses", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} startInControl />);
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
+    const box = screen.getByLabelText("Type on the desktop");
+    expect(box).toHaveFocus();
+    const keys = () => post.mock.calls.map((c) => (c[0] as { key?: number }).key).filter(Boolean);
+    fireEvent.change(box, { target: { value: "hé" } });
+    // A correction: the phone swaps the word's end.
+    fireEvent.change(box, { target: { value: "hi" } });
+    fireEvent.change(box, { target: { value: "hi✓" } });
+    expect(keys()).toEqual([0x68, 0xe9, 0xff08, 0x69, 0x01000000 + 0x2713]);
+    post.mockClear();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(keys()).toEqual([0xff0d]);
+    expect((box as HTMLTextAreaElement).value).toBe("");
+    post.mockClear();
+    fireEvent.keyDown(box, { key: "Backspace" });
+    fireEvent.keyDown(box, { key: "a" });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(keys()).toEqual([0xff08, 0xff1b]);
+    fireEvent.change(box, { target: { value: "x" } });
+    fireEvent.blur(box);
+    post.mockClear();
+    fireEvent.change(box, { target: { value: "y" } });
+    expect(keys()).toEqual([0x79]);
+    post.mockClear();
+    fireEvent.change(box, { target: { value: "y😀" } });
+    fireEvent.change(box, { target: { value: "y😃" } });
+    fireEvent.change(box, { target: { value: "y" } });
+    expect(keys()).toEqual([0x0101f600, 0xff08, 0x0101f603, 0xff08]);
+  });
+
+  it("starts the keyboard box afresh after control comes back", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} startInControl />);
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    fireEvent.change(screen.getByLabelText("Type on the desktop"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Give back control" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+    post.mockClear();
+    fireEvent.change(screen.getByLabelText("Type on the desktop"), { target: { value: "d" } });
+    const keys = post.mock.calls.map((c) => (c[0] as { key?: number }).key).filter(Boolean);
+    expect(keys).toEqual([0x64]);
+  });
 });

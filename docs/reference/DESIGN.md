@@ -5992,6 +5992,17 @@ jcode, whose **Code** tile went in C5.
   two places, not running, could not sign in) with **Reconnect**. A stopped session's
   Desktop tab shows the same Start again panel; a restart without the desktop takes the
   tab away.
+  **Touch** (`vncTouch.ts`, the frame's own, so noVNC never sees a finger): a pinch zooms
+  the view itself up to 5× (never the sandbox's Ctrl+scroll), with a minimap in the corner
+  that pans on a tap or drag, and a real mouse snaps back to fit. One finger is a
+  **trackpad** by default: it steers a drawn pointer, slower than the finger when slow, the
+  view following it when zoomed; a tap clicks at the pointer, a two-finger tap right-clicks,
+  two fingers traveling together scroll. A chip over the desktop's corner switches to
+  **Tap** (click where the finger lands, drag by pressing and moving, long-press for a
+  right click) and, when zoomed, reads *2× · Fit*. Under control a strip under the view
+  gives **Left**, **Right**, **Hold · drag** (the left button stays down across slides
+  until **Let go**, for a captcha piece or a slider) and **Keyboard**, which opens the
+  phone's keyboard on a hidden box whose changes are typed as keysyms.
 - **Preview** (C4; mock `../mocks/coder-preview/a-split.html`, direction A, picked
   2027-01-02) is the page the session's dev server serves. Off, it is a centered card:
   *Preview is off*, a line on what it shows, the ports something is serving on now (5173-5199)
