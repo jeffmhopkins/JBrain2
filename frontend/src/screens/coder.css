@@ -553,7 +553,7 @@
   flex-basis: auto;
   height: min(50%, calc(100vw * 10 / 16 + 57px));
 }
-/* Under control the amber warning line (about 29px) and the touch strip (a 40px button, its
+/* Under control the amber warning line (one or two lines) and the touch strip (a 40px button, its
    padding and border) sit in the pane too: without their room the screen letterboxes just when
    the owner takes control to use it. */
 .coder-split > .coder-split-desktop:has(.coder-desktop-strip) {
