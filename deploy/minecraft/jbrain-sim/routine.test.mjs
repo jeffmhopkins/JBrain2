@@ -755,6 +755,21 @@ test("a camp is each night's own, a busy sleep sent again, and a straw bed never
   assert.equal(r.decide(obs({ home: null, inv: { straw_bed: 1 } }), state()).verb, "shear");
 });
 
+test("no home, bare-handed, with trees in sight: a sword first, then the sheep", () => {
+  const lost = (inv, kw = {}) => obs({ home: null, inv, blocks: { log: { x: 110, y: 64, z: 200 } }, ...kw });
+  let s = r.decide(lost({}), state());
+  assert.deepEqual([s.verb, s.args.block], ["collect", "oak_log"]);
+  s = r.decide(lost({ birch_log: 4 }), state());
+  assert.deepEqual([s.verb, s.args.item], ["craft", "birch_planks"]);
+  // Armed, or no tree in sight, or after dark: the sheep as before.
+  assert.equal(r.decide(lost({ wooden_sword: 1 }), state()).verb, "shear");
+  assert.equal(r.decide(obs({ home: null, inv: {} }), state()).verb, "shear");
+  assert.notEqual(r.decide(lost({}, { time: NIGHT }), state()).verb, "collect");
+  // Every kind looked for near: no walk out for wood, the sheep instead.
+  const looked = state({ wood_tried: [...r.WOODS] });
+  assert.equal(r.decide(lost({}), looked).verb, "shear");
+});
+
 test("no home and no bed: wool from sheep (shears or none), planks, then a bed at a table", () => {
   const st = state();
   const lost = (inv, kw = {}) => obs({ home: null, inv, ...kw });

@@ -723,6 +723,14 @@ const settleStep = (obs, st, windingDown = false) => {
   const bed = Object.keys(obs.inv ?? {}).find(isHomeBedId);
   if (!bed) {
     const dark = phase(int(obs.time?.tick ?? 0) || 0) !== "day";
+    // A sword first, from trees in sight, before the day's look for sheep: trial 65
+    // (2027-01-02, a new world) ran bare-handed from the mobs that hit it and died three
+    // times on its first day. Never a walk out for wood: that waits for the spare hours.
+    const bare = !Object.keys(obs.inv ?? {}).some((id) => /_sword$/.test(id));
+    if (!dark && !windingDown && bare && obs.blocks?.log) {
+      const arm = campStep(obs, st);
+      if (arm && !arm.wood_roam) return arm;
+    }
     const make = bedMakeStep(obs, st, windingDown);
     // After dark only what's done where it stands (a craft, a place) or a few blocks off
     // (its table, to make the bed that night): no chase after sheep or walk to a tree, as
