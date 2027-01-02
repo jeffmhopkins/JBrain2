@@ -5992,19 +5992,41 @@ jcode, whose **Code** tile went in C5.
   two places, not running, could not sign in) with **Reconnect**. A stopped session's
   Desktop tab shows the same Start again panel; a restart without the desktop takes the
   tab away.
-- **Split stage.** While the session runs, Terminal and Desktop don't replace the chat: their
+  **Touch** (`vncTouch.ts`, the frame's own, so noVNC never sees a finger): a pinch zooms
+  the view itself up to 5× (never the sandbox's Ctrl+scroll), with a minimap in the corner
+  that pans on a tap or drag, and a real mouse snaps back to fit. One finger is a
+  **trackpad** by default: it steers a drawn pointer, slower than the finger when slow, the
+  view following it when zoomed; a tap clicks at the pointer, a two-finger tap right-clicks,
+  two fingers traveling together scroll. A chip over the desktop's corner switches to
+  **Tap** (click where the finger lands, drag by pressing and moving, long-press for a
+  right click) and, when zoomed, reads *2× · Fit*. Under control a strip under the view
+  gives **Left**, **Right**, **Hold · drag** (the left button stays down across slides
+  until **Let go**, for a captcha piece or a slider) and **Keyboard**, which opens the
+  phone's keyboard on a hidden box whose changes are typed as keysyms.
+- **Preview** (C4; mock `../mocks/coder-preview/a-split.html`, direction A, picked
+  2027-01-02) is the page the session's dev server serves. Off, it is a centered card:
+  *Preview is off*, a line on what it shows, the ports something is serving on now (5173-5199)
+  as pick buttons, **Check again** and **Turn on preview**, and a fine line that its scripts
+  run walled off from JBrain and that it turns off when the session stops. On, a thin bar
+  holds a **Port** select, **Reload**, the **Full height** toggle and **Turn off**, over an
+  amber *Untrusted page from the sandbox* line and the page in a frame (its own host,
+  sandboxed with scripts, same-origin and forms only). A box without the tunnel's wildcard name
+  says it has no preview address yet. Like Desktop it is unmounted when the owner leaves the
+  tab, and signs in afresh on return.
+- **Split stage.** While the session runs, Terminal, Desktop and Preview don't replace the chat: their
   view takes the top of the stage and the chat (the reasoning, the Worked rows, the composer)
   stays live under it, so the owner watches the agent think while it works. Terminal takes half
   the height; Desktop is as tall as its 16:10 screen needs at the phone's width, up to half. On
   a landscape screen (a sideways phone too) the two sit side by side, the view the larger at
   60%. Chat alone is the Chat tab. A stopped session doesn't split: each tab shows its one
-  Start again panel. Preview can join the split by marking its pane `coder-split-top`.
+  Start again panel. Preview takes half the height, and its **Full height** toggle gives the
+  page the whole stage, the chat set aside until it is pressed again.
 
 **Departures from the mock.** The list opens from its own **Coder** tile, not from the
 Code tile, which went with jcode. No *Archived* bucket: the api has no archive, so the list is
 Today | Older. A **lost** row offers no Start again (the api starts only a stopped session).
 *Download changes* is a disabled menu item until its wave lands, and the delete confirm has
-no *Download changes first*. **Preview** is a disabled tab marked *soon*. The plan card sits
+no *Download changes first*. The plan card sits
 inside the turn's bubble, at its head, rather than above it. The composer shows Stop only
 while a turn streams here (the mock draws it beside a held turn).
 

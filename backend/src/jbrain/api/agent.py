@@ -198,6 +198,8 @@ from jbrain.notes.service import NotesRepo
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
 from jbrain.web.favicon import normalize_host
+from jbrain.web.x_card import XCardFetcher, XPostMeta, XUnavailable
+from jbrain.web.x_card import valid_id as valid_x_id
 from jbrain.web.youtube_card import (
     YouTubeCardFetcher,
     YouTubeMeta,
@@ -3588,6 +3590,33 @@ async def agent_youtube_thumbnail(video_id: str, owner: OwnerDep, request: Reque
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# An X post a reply marks to show gets a card (account and words; tap to load X's embed). Same
+# posture as the YouTube card: fetched on-box from X's fixed oEmbed host, misses cached, an
+# outage not (ASSISTANT.md "The chat's X post cards").
+_x_meta_cache: _TtlCache[XPostMeta] = _TtlCache(_YT_TTL_SECONDS, _YT_CACHE_MAX)
+
+
+@router.get("/agent/x/{post_id}")
+async def agent_x_post_meta(
+    post_id: str, owner: OwnerDep, request: Request
+) -> dict[str, str | bool]:
+    """An X post's author, handle, words and whether it carries media, for a chat card. A
+    malformed id, or a post oEmbed won't describe (deleted, protected), is a clean 404."""
+    if not valid_x_id(post_id):
+        raise HTTPException(status_code=404, detail="no such post")
+    found, meta = _x_meta_cache.get(post_id)
+    if not found:
+        fetcher = cast(XCardFetcher, request.app.state.x_card_fetcher)
+        try:
+            meta = await fetcher.meta(post_id)
+        except XUnavailable:
+            raise HTTPException(status_code=503, detail="X unreachable") from None
+        _x_meta_cache.put(post_id, meta)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="no such post")
+    return {"author": meta.author, "handle": meta.handle, "text": meta.text, "media": meta.media}
 
 
 async def _holds_edit_link(request: Request, owner_ctx: SessionContext, chat: str) -> bool:

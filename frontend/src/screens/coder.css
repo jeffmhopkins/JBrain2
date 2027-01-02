@@ -526,11 +526,6 @@
   color: var(--text-3);
   cursor: default;
 }
-.coder-soon {
-  font-size: var(--fs-micro);
-  font-weight: 400;
-  color: var(--text-3);
-}
 .coder-stage {
   flex: 1;
   min-height: 0;
@@ -543,10 +538,9 @@
   display: flex;
   flex-direction: column;
 }
-/* A running session's Terminal and Desktop split the stage: their view on top, the chat under
-   it, so the agent's reasoning stays readable while the owner watches it work. The chat comes
-   first in the DOM (it stays mounted across tabs), so order puts the view above it. Preview
-   can take the same split by marking its pane coder-split-top. */
+/* A running session's Terminal, Desktop and Preview split the stage: their view on top, the
+   chat under it, so the agent's reasoning stays readable while the owner watches it work. The
+   chat comes first in the DOM (it stays mounted across tabs), so order puts the view above it. */
 .coder-split > .coder-split-top {
   order: -1;
   flex: 0 0 50%;
@@ -559,6 +553,12 @@
   flex-basis: auto;
   height: min(50%, calc(100vw * 10 / 16 + 57px));
 }
+/* Under control the amber warning line (one or two lines) and the touch strip (a 40px button, its
+   padding and border) sit in the pane too: without their room the screen letterboxes just when
+   the owner takes control to use it. */
+.coder-split > .coder-split-desktop:has(.coder-desktop-strip) {
+  height: min(50%, calc(100vw * 10 / 16 + 57px + 82px));
+}
 /* Landscape screens, a sideways phone included, have the room side by side (stacked, a
    sideways phone's transcript would all but vanish), the view the larger of the two. */
 @media (min-width: 600px) and (orientation: landscape) {
@@ -570,7 +570,8 @@
     min-width: 0;
   }
   .coder-split > .coder-split-top,
-  .coder-split > .coder-split-desktop {
+  .coder-split > .coder-split-desktop,
+  .coder-split > .coder-split-desktop:has(.coder-desktop-strip) {
     flex: 0 0 60%;
     height: auto;
     border-bottom: 0;
@@ -712,6 +713,139 @@
   margin: auto 12px;
 }
 
+/* The Preview's expand button: the page takes the whole stage, the chat set aside. */
+.coder-split > .coder-split-top.coder-split-full {
+  flex: 1 1 auto;
+  border: 0;
+}
+
+/* the Preview tab (C4; mock docs/mocks/coder-preview/a-split.html) */
+.coder-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.coder-preview-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.coder-preview-port {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.coder-preview-port select {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.coder-preview-grow {
+  flex: 1;
+}
+.coder-preview-ib {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.coder-preview-ib[aria-pressed="true"] {
+  border-color: var(--steel);
+}
+.coder-preview-untrusted {
+  flex: none;
+  margin: 0;
+  padding: 4px 10px;
+  color: var(--amber);
+  font-size: var(--fs-micro);
+  border-bottom: 1px solid var(--border);
+}
+.coder-preview-note {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--danger);
+  font-size: var(--fs-micro);
+}
+.coder-preview-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+.coder-preview-off {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  overflow-y: auto;
+}
+.coder-preview-off p {
+  margin: 0;
+  max-width: 320px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.coder-preview-off .coder-preview-fine {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.coder-preview-ic {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.coder-preview-ports {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.coder-preview-found {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.coder-preview-found.on {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--steel);
+}
+.coder-preview-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
 /* the Desktop tab (C6b) */
 .coder-desktop {
   flex: 1;
@@ -740,12 +874,72 @@
   font-size: var(--fs-micro);
   border-bottom: 1px solid var(--border);
 }
+.coder-desktop-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
 .coder-desktop-frame {
   flex: 1;
   min-height: 0;
   width: 100%;
   border: 0;
   background: var(--bg);
+}
+/* Over the desktop's corner: what one finger does, and the way back to the whole screen. */
+.coder-desktop-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  overflow: hidden;
+}
+.coder-desktop-chip button {
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  padding: 6px 12px;
+  min-height: 32px;
+}
+.coder-desktop-chip button + button {
+  color: var(--text);
+  border-left: 1px solid var(--border);
+}
+.coder-desktop-strip {
+  flex: none;
+  position: relative;
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+.coder-desktop-strip .coder-btn {
+  flex: 1;
+  min-height: 40px;
+}
+.coder-desktop-strip .coder-btn[aria-pressed="true"] {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+/* Focusable, so the phone's keyboard opens for it, but never seen: what it types shows on
+   the desktop. */
+.coder-desktop-keys {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  resize: none;
 }
 /* A stopped session has no composer to hold the plan pill, so it stands on a row of its own. */
 .coder-modebar {

@@ -44,11 +44,13 @@ import {
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
+import { XPostCard } from "./XPostCard";
 import { YouTubeCard } from "./YouTubeCard";
 import { CodeBlock } from "./codeBlock";
 import { type FenceLang, fenceLang } from "./codeLang";
 import { OpenChatContext, settleChatLink } from "./openChat";
 import type { ViewPayload } from "./types";
+import { unmarkXEmbeds, xEmbeds } from "./xpost";
 import { BARE_URL_SRC, type YouTubeRef, trimUrl, youtubeRefs } from "./youtube";
 
 /** What a `[^n]` citation marker resolves to: an owner note (tap opens it, via
@@ -397,8 +399,9 @@ interface Ctx {
   marks?: readonly ReactNode[] | undefined;
   /** Name each link's host beside it (`LinkHostContext`). */
   linkHosts?: boolean;
-  /** The videos this message has already carded, so a link repeated further down doesn't
-   * card twice. Null where cards are off (an untrusted surface, `LinkHostContext`). */
+  /** The videos and X posts (as `x:<id>`) this message has already carded, so a link
+   * repeated further down doesn't card twice. Null where cards are off (an untrusted surface,
+   * `LinkHostContext`). */
   youtube: Set<string> | null;
 }
 
@@ -1026,7 +1029,10 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
 
 function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
   const out: ReactNode[] = [];
-  let rest = ctx.streaming ? settleChatLink(text) : text;
+  // An X embed mark (`![label](x.com/…/status/…)`) asks for a card under the paragraph; the
+  // text itself shows the ordinary link, so the mark is dropped before tokenizing.
+  const unmarked = unmarkXEmbeds(text);
+  let rest = ctx.streaming ? settleChatLink(unmarked) : unmarked;
   let n = 0;
   while (rest.length > 0) {
     const m = INLINE.exec(rest);
@@ -1188,19 +1194,28 @@ function paragraph(text: string, key: string, ctx: Ctx): ReactNode {
   return (
     <Fragment key={key}>
       {p}
-      {youtubeCards(text, key, ctx)}
+      {linkCards(text, key, ctx)}
     </Fragment>
   );
 }
 
-/** A card for each video `text` links to that this message hasn't carded yet, to sit under
- * the paragraph or list item holding the link. */
-function youtubeCards(text: string, key: string, ctx: Ctx): ReactNode[] {
+/** A card for each video `text` links to, and each X post it marks to show, that this
+ * message hasn't carded yet, to sit under the paragraph or list item holding the link. */
+function linkCards(text: string, key: string, ctx: Ctx): ReactNode[] {
   const seen = ctx.youtube;
-  if (!seen || !/youtu/i.test(text)) return [];
-  const fresh: YouTubeRef[] = youtubeRefs(text).filter((v) => !seen.has(v.id));
-  for (const v of fresh) seen.add(v.id);
-  return fresh.map((v) => <YouTubeCard key={`${key}-yt-${v.id}`} video={v} />);
+  if (!seen) return [];
+  const out: ReactNode[] = [];
+  if (/youtu/i.test(text)) {
+    const fresh: YouTubeRef[] = youtubeRefs(text).filter((v) => !seen.has(v.id));
+    for (const v of fresh) seen.add(v.id);
+    out.push(...fresh.map((v) => <YouTubeCard key={`${key}-yt-${v.id}`} video={v} />));
+  }
+  for (const p of xEmbeds(text)) {
+    if (seen.has(`x:${p.id}`)) continue;
+    seen.add(`x:${p.id}`);
+    out.push(<XPostCard key={`${key}-x-${p.id}`} id={p.id} url={p.url} />);
+  }
+  return out;
 }
 
 /** A pipe-table column's alignment from its delimiter cell (`:--`/`--:`/`:-:`);
@@ -1600,7 +1615,7 @@ function renderBlock(b: Block, key: string, ctx: Ctx): ReactNode {
             // biome-ignore lint/suspicious/noArrayIndexKey: list order is stable
             <li key={`${key}-${i}`}>
               {inline(it, `${key}-${i}`, ctx)}
-              {youtubeCards(it, `${key}-${i}`, ctx)}
+              {linkCards(it, `${key}-${i}`, ctx)}
             </li>
           ))}
         </ul>
@@ -1614,7 +1629,7 @@ function renderBlock(b: Block, key: string, ctx: Ctx): ReactNode {
             // biome-ignore lint/suspicious/noArrayIndexKey: list order is stable
             <li key={`${key}-${i}`}>
               {inline(it, `${key}-${i}`, ctx)}
-              {youtubeCards(it, `${key}-${i}`, ctx)}
+              {linkCards(it, `${key}-${i}`, ctx)}
             </li>
           ))}
         </ol>
