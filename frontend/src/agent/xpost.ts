@@ -32,9 +32,10 @@ export function xPostId(url: string): string | null {
   return id && POST_ID.test(id) ? id : null;
 }
 
-// A code span is matched first and kept as it is, so an embed mark quoted as code is left
-// alone; otherwise an embed mark on an X post.
-const EMBED = /(`[^`\n]*`)|!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+// A code span is matched first (the same shape markdown.tsx's tokenizer reads as code) and
+// kept as it is, so an embed mark quoted as code is left alone. The mark must start a word:
+// "this![clip](…)" is an exclamation before a plain link, not a request for a card.
+const EMBED = /(`[^`]+`)|(?<![^\s(])!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 
 /** `text` with the embed mark dropped from every X post link, leaving `[label](url)` for the
  * inline renderer to draw as the ordinary link the card sits under. Any other `![…](…)` is
@@ -42,7 +43,8 @@ const EMBED = /(`[^`\n]*`)|!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 export function unmarkXEmbeds(text: string): string {
   if (!text.includes("![")) return text;
   return text.replace(EMBED, (whole, code: string | undefined, label: string, url: string) =>
-    code === undefined && xPostId(url) ? `[${label}](${url})` : whole,
+    // The tokenizer's links need a label, so an empty one reads as the post's own address.
+    code === undefined && xPostId(url) ? `[${label || url}](${url})` : whole,
   );
 }
 

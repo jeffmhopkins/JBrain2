@@ -82,7 +82,7 @@ async def test_meta_without_text_or_media_still_names_the_author() -> None:
 @pytest.mark.parametrize(
     "response",
     [
-        httpx.Response(403),
+        httpx.Response(401),
         httpx.Response(404, content=b"Not Found"),
         httpx.Response(301, headers={"location": "https://evil.example/"}),
         httpx.Response(200, content=b"not json"),
@@ -107,6 +107,11 @@ async def test_an_outage_is_unavailable_not_a_miss() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
 
-    for handle in (down, lambda _r: httpx.Response(503), lambda _r: httpx.Response(429)):
+    for handle in (
+        down,
+        lambda _r: httpx.Response(503),
+        lambda _r: httpx.Response(429),
+        lambda _r: httpx.Response(403),
+    ):
         with pytest.raises(XUnavailable):
             await _fetcher(handle).meta(_ID)

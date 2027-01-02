@@ -2317,15 +2317,16 @@ an x.com or twitter.com status link is a plain link unless the reply writes it w
 markdown's embed mark, `![label](https://x.com/…/status/<id>)`; jerv's prompt says to use it
 only when the owner asked to see the post or showing it is the point (`agent-jerv-v141`). The
 mark is dropped from the text, which shows the ordinary link, and a card sits under the
-paragraph or list item, once per post per message (`agent/xpost.ts`, `agent/XPostCard.tsx`).
+paragraph or list item, once per post per message (a mark in a heading, quote or table
+reads as a plain link; the prompt says to keep shown posts in a paragraph or list item) (`agent/xpost.ts`, `agent/XPostCard.tsx`).
 At rest the card is built only from `GET /api/agent/x/{id}` (name, handle, the post's words,
 and whether it carries a photo or video), owner-gated, fetched on-box by `web/x_card.py` from
 X's fixed oEmbed host (`publish.x.com`, asked about `x.com/i/status/<id>`, never a host the
-text names) and cached six hours, misses included (an outage is a 503 and is not cached).
+text names) and cached six hours, misses included (an outage, a 429 or a 403 bot wall, is a 503 and is not cached).
 The id must be an all-digit snowflake (at most 19 digits) before anything leaves the box.
 X's oEmbed gives no thumbnail, so the card at rest is text. A tap swaps in X's own embedded
 post from `platform.twitter.com/embed/Tweet.html` (`dnt=true`, the app's light or dark
-theme), where its video plays; the frame takes the height X's embed posts back, and only
+theme, sandboxed so it can't navigate the app), where its video plays; the frame takes the height X's embed posts back, and only
 from its own frame. Unlike YouTube, X has no cookieless host, so the tap is the moment X's
 scripts and cookies load, inside their own origin. A deleted or protected post, or one X
 won't embed, keeps its link. One player plays at a time across YouTube and X cards

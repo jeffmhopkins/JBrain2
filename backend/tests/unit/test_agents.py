@@ -925,7 +925,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v141: an X post link is a plain link unless showing it is the point; then `![…](…)`.
         "jerv": (
             "agent-jerv-v141",
-            "c4539e98fcc09ca48e2c39cf89e992adac931789a35334df159e719baffe6abf",
+            "f01491e1bd580d27ccd818a7acacf6529e5c105dba8c5fa0fd3a886d1ce2e5d8",
         ),
         "archivist": (
             "agent-archivist-v16",

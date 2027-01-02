@@ -80,6 +80,9 @@ export function XPostCard({ id, url }: { id: string; url: string }): ReactNode {
           style={{ height }}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
+          // X's embed needs its scripts and its own origin, and opens links in a new tab; it
+          // never needs to navigate the app itself.
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         />
       ) : (
         <button

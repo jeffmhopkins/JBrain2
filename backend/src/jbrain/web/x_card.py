@@ -96,7 +96,9 @@ def post_id_of(link: str) -> str | None:
 
 
 def _transient(status: int) -> bool:
-    return status == 429 or status >= 500
+    # X answers a bot wall or a rate limit with a 403 as often as a 429; neither says the
+    # post is gone, so neither may hide the card for the cache's six hours.
+    return status in (403, 429) or status >= 500
 
 
 def _clean(value: object, limit: int) -> str:

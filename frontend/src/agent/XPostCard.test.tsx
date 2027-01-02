@@ -48,6 +48,14 @@ describe("spotting X posts", () => {
     );
   });
 
+  it("keeps a glued exclamation as punctuation and gives an empty label the address", () => {
+    expect(xEmbeds("Look at this![clip](https://x.com/a/status/20)")).toEqual([]);
+    expect(unmarkXEmbeds("![](https://x.com/a/status/20)")).toBe(
+      "[https://x.com/a/status/20](https://x.com/a/status/20)",
+    );
+    expect(xEmbeds("(![clip](https://x.com/a/status/20))")).toHaveLength(1);
+  });
+
   it("reads X's resize message and nothing else", () => {
     const msg = { "twttr.embed": { method: "twttr.private.resize", params: [{ height: 611.4 }] } };
     expect(embedHeight(msg)).toBe(612);
