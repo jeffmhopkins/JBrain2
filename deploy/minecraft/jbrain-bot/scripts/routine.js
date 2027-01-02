@@ -93,6 +93,9 @@ export const REST_MAX_TICKS = 2400;
 export const SHOT_HOLES = 3;
 // A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
 export const WALK_GAIN = 4;
+// With a bed and no open ground for a home in the pack's reach: legs walked on to look again.
+export const SETTLE_LEG = 48;
+export const SETTLE_LEGS = 6;
 // A table the game didn't place: tried again this many blocks off the bed, this many times
 // a day.
 export const TABLE_ASIDE = 2;
@@ -218,6 +221,8 @@ export const freshState = () => ({
   bm_table: null,
   bm_failed: false,
   homeless_holes: 0,
+  // With a bed and no open ground near: legs walked on to look again, this run.
+  settle_legs: 0,
   homeless_moved: 0,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
@@ -791,8 +796,21 @@ const settleStep = (obs, st, windingDown = false) => {
   }
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
   const spot = st.settle;
-  if (!spot) return step("stop", {}, { why: "no open, level ground near for a home" });
   const pos = obs.pos ?? {};
+  if (!spot) {
+    // None in the pack's reach (trial 76, a forest: stopped with its bed made): by day a
+    // straight leg on to look again, a few a run. Its nights are the homeless holes.
+    const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    const legs = st.settle_legs ?? 0;
+    if (day && !windingDown && legs < SETTLE_LEGS && pos.x !== undefined) {
+      const [dx, dz] = HEADINGS[legs % 4];
+      // A square spiral, each pair of legs longer: same-length legs close back on the start.
+      const far = SETTLE_LEG * Math.ceil((legs + 1) / 2);
+      st.settle_legs = legs + 1;
+      return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { homeless: true });
+    }
+    return step("stop", {}, { why: "no open, level ground near for a home" });
+  }
   const tag = { settle: true };
   const feet = Math.floor(pos.x) === spot.x && Math.floor(pos.z) === spot.z;
   // Standing in it, the pack won't place there: a step off first.
@@ -868,7 +886,8 @@ export const decide = (obs, st, windingDown = false) => {
     // sheep in the dark instead, and died four times. Dug in from dusk, before the night's
     // mobs are about: trial 52 waited out dusk, was chased off every hole it began after
     // dark, and died three times.
-    const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
+    const nowhere = hasBed && !st.settle && !obs.home_spot;
+    const holing = (!hasBed || nowhere) && !windingDown && st.homeless_holes < HOLE_SPOTS;
     if (night !== "day" && holing) {
       const pos = obs.pos ?? {};
       // Refused for want of a block to cover it (bare stone, a pack emptied by a death):
