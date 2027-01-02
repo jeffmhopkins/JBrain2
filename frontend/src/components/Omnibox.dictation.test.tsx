@@ -44,7 +44,7 @@ vi.mock("../useDictation", () => ({
   },
 }));
 
-const { Omnibox } = await import("./Omnibox");
+const { COMPOSE_STALE_MS, Omnibox } = await import("./Omnibox");
 const { HOLD_MS, RING_DELAY_MS } = await import("./DictationStrip");
 
 function box(
@@ -245,6 +245,21 @@ describe("Omnibox hold-to-dictate", () => {
     fireEvent.compositionEnd(composer());
     act(() => vi.advanceTimersByTime(0));
     expect(composer().value).toBe("hello");
+  });
+
+  it("lets a phrase through once the keyboard's word has sat untouched", () => {
+    fake.state = "listening";
+    render(box());
+    fireEvent.compositionUpdate(composer());
+    act(() => vi.advanceTimersByTime(COMPOSE_STALE_MS - 100));
+    fireEvent.compositionUpdate(composer());
+    hear("hello");
+    act(() => vi.advanceTimersByTime(COMPOSE_STALE_MS - 100));
+    expect(composer().value).toBe("");
+    act(() => vi.advanceTimersByTime(200));
+    expect(composer().value).toBe("hello");
+    liveWords("and then");
+    expect(composer().value).toBe("hello and then");
   });
 
   it("keeps the turn when the finger stays down long after the hold fires", () => {

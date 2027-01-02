@@ -70,6 +70,8 @@ const LONG_PRESS_SLOP_PX = 10;
 // How long Stop stays inert after the box empties under the owner's finger.
 const STOP_SETTLE_MS = 1000;
 // Whether a hold on Send has put the mic beside it, kept per device so it stays put.
+/** How long a keyboard's word may sit unchanged before it no longer counts as being typed. */
+export const COMPOSE_STALE_MS = 1500;
 const MIC_SHOWN_KEY = "jbrain.omniboxMicShown";
 
 function readMicShown(): boolean {
@@ -327,7 +329,13 @@ export function Omnibox({
   const nothingToSendRef = useRef(false);
   // Phrases that arrived while the keyboard was mid-word (Android's IME composes in place),
   // held until it commits so the two do not write over each other.
+  // A word no key has touched for `COMPOSE_STALE_MS` is not being typed: the keyboard can leave
+  // a composition open with no end (a caret resting in a word, a value set under it), and the
+  // flag stuck on held every phrase after it, live words too, until the box lost focus. The
+  // owner spoke ten seconds, saw nothing, and his words landed later, doubled with the
+  // keyboard's own dictation of them (owner, 2027-01-02 recording).
   const composing = useRef(false);
+  const composeIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldPhrases = useRef<string[]>([]);
   // A send while a turn still streams that the turn can't take waits for it to end.
   const [queued, setQueued] = useState(false);
@@ -340,6 +348,8 @@ export function Omnibox({
     setQueued(true);
   }
   function flushHeld() {
+    if (composeIdle.current) clearTimeout(composeIdle.current);
+    composeIdle.current = null;
     composing.current = false;
     for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
   }
@@ -585,6 +595,7 @@ export function Omnibox({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (composeIdle.current) clearTimeout(composeIdle.current);
     };
   }, []);
   function tapSend() {
@@ -885,6 +896,8 @@ export function Omnibox({
             // which would otherwise hold every phrase back.
             onCompositionUpdate={() => {
               composing.current = true;
+              if (composeIdle.current) clearTimeout(composeIdle.current);
+              composeIdle.current = setTimeout(flushHeld, COMPOSE_STALE_MS);
             }}
             onCompositionEnd={() => {
               // After React has taken the committed word, so the caret is where it ended.
