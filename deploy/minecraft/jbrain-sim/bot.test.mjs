@@ -636,6 +636,31 @@ test("in water a direct move jumps every step while it swims on, and stop ends i
   assert.match(final("g").why, /stopped/);
 });
 
+test("wading at a bank too high to jump, it puts a block under its feet and walks on", () => {
+  const bot = direct();
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:water");
+  for (const y of [63, 64]) for (let z = -1; z <= 1; z++) sim.overworld.setBlockAt({ x: 1, y, z }, "minecraft:dirt");
+  bot.inventory.setItem(4, new ItemStack("minecraft:dirt", 8));
+  bot.location = { x: 0.5, y: 63, z: 0.5 };
+  bot.isInWater = true;
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 50, z: 0.5 } });
+  toDirect();
+  for (let i = 0; i < 8 && !bot.impulses.length; i++) loops(1);
+  assert.ok(bot.impulses.length >= 1 && bot.impulses[0].y > 0, JSON.stringify(bot.impulses));
+  assert.equal(bot.jumps, 0);
+  // Lifted, as the game: the block goes in the water under it.
+  bot.location = { ...bot.location, y: 64.1 };
+  loops(1);
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 63, z: 0 }).typeId, "minecraft:dirt");
+  bot.isInWater = false;
+  bot.location = { ...bot.location, y: 64 };
+  const moves = bot.moves.length;
+  loops(3);
+  assert.equal(final("g"), undefined);
+  assert.ok(bot.moves.length > moves);
+});
+
 test("a direct move never starts into lava, onto magma, or at a target standing on lava", () => {
   const n = R.DETOUR_TURNS.length;
   const cases = [
