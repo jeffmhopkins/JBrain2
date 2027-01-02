@@ -1545,6 +1545,11 @@ sleep in a bed at all.
     afternoon waiting by lambs for wool to grow back. Lambs, named and tamed sheep are
     no reason to wait: with none shorn among the sheep it won't take, the shear says so
     and the routine walks its next leg on from them.
+    Trial 69 (seed 1274033992) had its bed, furnace and stone pickaxe on day one and
+    dug 4 mines and 212 blocks in two days with no deaths; then its next mine site lay
+    over a sand pit, and three walks there stopped the run. A site it can't walk to is
+    now skipped for the next, with no fault, up to 4 in a row; past that each is a fault,
+    and a mine done starts the count over.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

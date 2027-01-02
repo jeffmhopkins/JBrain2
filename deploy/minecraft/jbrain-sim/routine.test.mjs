@@ -202,6 +202,27 @@ test("winding down goes home, puts away and stops", () => {
   assert.equal(r.decide(obs(), st, true).why, "the time is up: home, things put away");
 });
 
+test("a site it can't walk to is skipped for the next, no fault, a few in a row", () => {
+  const st = state();
+  r.decide(obs(), st);
+  const first = r.decide(obs(), st);
+  assert.deepEqual([first.verb, first.site], ["go_to", 0]);
+  r.learn(first, { status: "failed", outcome: "stuck", at: { x: 95, y: HOME.bed[1], z: 205 } }, st);
+  assert.deepEqual([st.fails, st.sites_skipped], [0, 1]);
+  const next = r.decide(obs(), st);
+  assert.deepEqual([next.verb, next.site], ["go_to", 1]);
+  // Cut short by a reflex: the same site again, by the interrupt's own count.
+  r.learn(next, { status: "failed", outcome: "interrupted: a zombie hurt the bot, fighting back" }, st);
+  assert.equal(st.sites_skipped, 1);
+  // Past SITE_WALK_SKIPS in a row, each is a fault; a mine done starts them over.
+  for (let i = 1; i < r.SITE_WALK_SKIPS; i++) r.learn(r.step("go_to", { x: 1, z: 1 }, { site: 1 + i }), { status: "failed", outcome: "stuck" }, st);
+  assert.deepEqual([st.fails, st.sites_skipped], [0, r.SITE_WALK_SKIPS]);
+  r.learn(r.step("go_to", { x: 1, z: 1 }, { site: 9 }), { status: "failed", outcome: "stuck" }, st);
+  assert.equal(st.fails, 1);
+  r.learn(r.step("strip_mine", { dir: "north" }), { status: "done", outcome: "length reached", broken: 20 }, st);
+  assert.equal(st.site_walks_failed, 0);
+});
+
 test("a site walk that ends in a cave far under home's level skips that site", () => {
   const st = state();
   r.decide(obs(), st);
