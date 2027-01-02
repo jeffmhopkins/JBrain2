@@ -67,12 +67,10 @@ MAX_PDF_TEXT_CHARS = 800_000
 # The overall image cap for one turn (images from images + PDF pages combined), so a
 # handful of multi-page PDFs can't exceed what the vision model should receive.
 MAX_IMAGES_PER_TURN = 20
-# The words on the message that carries a turn's PDF page pictures (api.agent), after
-# everything the turn records, so a follow-up's prompt diverges from this one only there.
-PDF_PICTURES_NOTE = (
-    "[The pictures here are the pages of the attached PDF that carry no text of their own;"
-    " the text of the rest is above.]"
-)
+# The words on the message that carries a turn's unanchored pictures (PDF pages with no text,
+# images carried from earlier turns; api.agent), after everything the turn records, so a
+# follow-up's prompt diverges from this one only there.
+PICTURES_NOTE = "[These pictures go with the message above; its notes say what each one is.]"
 # Pages render at this zoom (1.0 = 72 dpi); ~1.5x keeps text legible without bloating
 # the base64 payload.
 _PDF_RENDER_ZOOM = 1.5
@@ -91,6 +89,8 @@ class _Converted:
     pdf_pages: int | None = None
     textless: tuple[int, ...] = ()
     text_cost: int = 0
+    # Of `textless`, the pages drawn as pictures for a turn that sees them.
+    pictured: tuple[int, ...] = ()
 
 
 def pdf_text_budget(context_window: int | None, context_used: int | None) -> int:
@@ -115,12 +115,27 @@ def page_ranges(numbers: Sequence[int]) -> str:
     return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
 
 
-def textless_note(filename: str, pages: Sequence[int]) -> str:
-    """The line naming pages that carry no text of their own, which only `ocr` reads."""
-    return (
-        f"[{filename}]: page{'s' if len(pages) > 1 else ''} {page_ranges(pages)} carry no text"
-        " of their own (a scan or a picture); ocr reads those."
-    )
+def textless_note(filename: str, pages: Sequence[int], pictured: Sequence[int] = ()) -> str:
+    """The line naming pages that carry no text of their own: those drawn for the turn are
+    shown as pictures, and only `ocr` reads the rest."""
+    shown = set(pictured)
+    unread = [n for n in pages if n not in shown]
+    parts: list[str] = []
+    if pictured:
+        parts.append(
+            f"page {page_ranges(pictured)} has no text of its own and is shown as a picture below"
+            if len(pictured) == 1
+            else f"pages {page_ranges(pictured)} have no text of their own and are shown as"
+            " pictures below"
+        )
+    if unread:
+        parts.append(
+            f"page {page_ranges(unread)} has no text of its own (a scan or a picture); ocr reads it"
+            if len(unread) == 1
+            else f"pages {page_ranges(unread)} have no text of their own (a scan or a picture);"
+            " ocr reads those"
+        )
+    return f"[{filename}]: {'; '.join(parts)}."
 
 
 def _image_block(info: AttachmentInfo, data: bytes, *, can_see_images: bool) -> _Converted:
@@ -200,13 +215,16 @@ def _media_block(info: AttachmentInfo, *, kind: str, transcribe_enabled: bool) -
     return _Converted(images=[], text_blocks=[note])
 
 
-def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Converted:
+def _pdf_block(
+    info: AttachmentInfo, data: bytes, image_budget: int, *, can_see_images: bool
+) -> _Converted:
     """The text of the first MAX_PDF_PAGES pages, and (within the remaining image budget) a PNG
     picture of each of them that has none. The pages after them are read in an isolated worker
     (`_pdf_rest`). Synchronous PyMuPDF work — the caller runs it via asyncio.to_thread."""
     images: list[LlmImage] = []
     text_blocks: list[str] = []
     textless: list[int] = []
+    pictured: list[int] = []
     cost = 0
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         total = doc.page_count
@@ -215,7 +233,8 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
             page_text = cut_page_text(page.get_text("text").strip())  # type: ignore[no-untyped-call]
             if not page_text:
                 textless.append(number)
-                if len(images) < image_budget:
+                if can_see_images and len(images) < image_budget:
+                    pictured.append(number)
                     png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
                     images.append(LlmImage(media_type="image/png", data=_b64(png)))
                 continue
@@ -224,7 +243,7 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
             label = f"{info.filename}, page {number}" + ("" if text_blocks else f", id {info.id}")
             text_blocks.append(f"[{label}]:\n{page_text}")
             cost += text_cost(page_text)
-    return _Converted(images, text_blocks, total, tuple(textless), cost)
+    return _Converted(images, text_blocks, total, tuple(textless), cost, tuple(pictured))
 
 
 async def _pdf_rest(
@@ -273,7 +292,7 @@ async def _pdf_rest(
     elif total > drawn:
         blocks.append(f"[{info.filename}]: the text of all {total} pages is above.")
     if textless:
-        blocks.append(textless_note(info.filename, textless))
+        blocks.append(textless_note(info.filename, textless, converted.pictured))
     return blocks, spent
 
 
@@ -312,7 +331,7 @@ def _convert_one(
             else _Converted([], [])
         )
     if info.media_type == "application/pdf":
-        return _pdf_block(info, data, image_budget)
+        return _pdf_block(info, data, image_budget, can_see_images=can_see_images)
     if info.media_type.startswith("audio/"):
         # Binary audio has no inline reading — decoding it as text would be garbage;
         # surface its id (and whether it's actionable) instead.

@@ -26,6 +26,7 @@ from jbrain.agent.attachment_content import (
     page_ranges,
     pdf_text_budget,
     shelf_note,
+    textless_note,
 )
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.chat_replay import MAX_WIRE_CHARS
@@ -117,13 +118,16 @@ def _png_dimensions(png: bytes) -> tuple[int, int]:
         return int(rect.width), int(rect.height)
 
 
-async def _build(repo: FakeRepo, blobs: FakeBlobs, ids: list[str]) -> tuple[list, str]:
+async def _build(
+    repo: FakeRepo, blobs: FakeBlobs, ids: list[str], *, sees: bool = False
+) -> tuple[list, str]:
     content = await build_attachment_content(
         repo,  # type: ignore[arg-type]
         blobs,  # type: ignore[arg-type]
         CTX,
         ids,
         can_read_pdf=True,
+        can_see_images=sees,
     )
     return content.images, content.extra_text
 
@@ -284,12 +288,12 @@ async def test_pdf_yields_its_text_and_pictures_only_of_pages_without_any() -> N
     pdf = make_pdf("page one text", None, "page two text")
     blobs.put("sha-pdf", pdf)
     aid = repo.add("application/pdf", "sha-pdf", filename="report.pdf")
-    images, text = await _build(repo, blobs, [aid])
+    images, text = await _build(repo, blobs, [aid], sees=True)
     # A picture only of the page with no text: a page's text is exact, and a picture of it
     # is a copy the replay never shows again (a follow-up re-read a whole book for ten).
     assert len(images) == 1
     assert all(im.media_type == "image/png" for im in images)
-    assert "page 2 carry no text of their own" in text
+    assert "page 2 has no text of its own and is shown as a picture below" in text
     # …and each page's text layer, labeled with filename + page number (the first page
     # also with the id, for a tool that reads the file itself).
     assert f"[report.pdf, page 1, id {aid}]:" in text and "page one text" in text
@@ -366,7 +370,7 @@ async def test_image_cap_holds_across_pdf_pages() -> None:
     a = repo.add("application/pdf", "pdf-a", filename="a.pdf")
     b = repo.add("application/pdf", "pdf-b", filename="b.pdf")
     c = repo.add("application/pdf", "pdf-c", filename="c.pdf")
-    images, _text = await _build(repo, blobs, [a, b, c])
+    images, _text = await _build(repo, blobs, [a, b, c], sees=True)
     assert len(images) == MAX_IMAGES_PER_TURN
 
 
@@ -441,8 +445,25 @@ async def test_pages_with_no_text_are_named_for_ocr() -> None:
     blobs.put("scan", make_pdf("typed", None, None, "typed", None))
     aid = repo.add("application/pdf", "scan", filename="mixed.pdf")
     _images, text = await _build(repo, blobs, [aid])
-    assert "[mixed.pdf]: pages 2-3, 5 carry no text of their own" in text
+    assert "[mixed.pdf]: pages 2-3, 5 have no text of their own" in text
     assert "ocr reads those" in text
+    # A turn that can't see pictures is never sent one, so none is drawn.
+    assert _images == []
+
+
+async def test_pictured_pages_are_named_as_shown_and_the_rest_for_ocr() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    blobs.put("scan", make_pdf(*[None] * (MAX_PDF_PAGES + 2)))
+    aid = repo.add("application/pdf", "scan", filename="scan.pdf")
+    images, text = await _build(repo, blobs, [aid], sees=True)
+    assert len(images) == MAX_PDF_PAGES
+    assert f"pages 1-{MAX_PDF_PAGES} have no text of their own and are shown as pictures" in text
+    assert "ocr" not in text
+    # Pages past the pictures, or past the image cap, are left to ocr.
+    assert textless_note("s.pdf", [2, 3, 12], [2, 3]) == (
+        "[s.pdf]: pages 2-3 have no text of their own and are shown as pictures below; page 12"
+        " has no text of its own (a scan or a picture); ocr reads it."
+    )
 
 
 def test_pdf_text_budget_sizes_to_the_window() -> None:
@@ -480,7 +501,7 @@ async def test_oversized_mediabox_pdf_is_bounded() -> None:
     repo, blobs = FakeRepo(), FakeBlobs()
     blobs.put("sha-big-box", make_oversized_pdf(None))
     aid = repo.add("application/pdf", "sha-big-box", filename="bomb.pdf")
-    images, _text = await _build(repo, blobs, [aid])
+    images, _text = await _build(repo, blobs, [aid], sees=True)
     assert len(images) == 1
     width, height = _png_dimensions(base64.b64decode(images[0].data))
     assert width * height <= MAX_PDF_PAGE_PIXELS
@@ -552,6 +573,7 @@ async def test_content_separates_direct_images_from_pdf_pages() -> None:
         blobs,  # type: ignore[arg-type]
         CTX,
         [iid, pid],
+        can_see_images=True,
     )
     assert len(content.direct_images) == 1
     assert len(content.other_images) >= 1  # the PDF page render

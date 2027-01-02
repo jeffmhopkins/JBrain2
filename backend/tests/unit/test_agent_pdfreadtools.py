@@ -128,7 +128,7 @@ async def test_a_range_is_honored_and_textless_pages_are_named() -> None:
     assert isinstance(out, ToolOutput)
     assert "[book.pdf, page 3]:\nthree" in str(out) and "four" not in str(out)
     assert "read pages 1-3 of 5." in str(out) and "NOT read yet" not in str(out)
-    assert "page 2 carry no text of their own" in str(out)
+    assert "page 2 has no text of its own" in str(out)
 
 
 async def test_no_window_keeps_to_the_default_size() -> None:

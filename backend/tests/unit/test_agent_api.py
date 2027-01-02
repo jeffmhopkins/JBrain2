@@ -1973,7 +1973,8 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
     ]
 
     # No history entry matches the stored turn text, so there is no stable anchor position;
-    # the image still reaches the model on the final message (the old tail behavior).
+    # the image still reaches the model, last, on its own message: the replay never shows it
+    # again, so in the owner's message it would split the next turn's prompt there.
     resp = client.post(
         "/api/chat",
         json={
@@ -1983,10 +1984,14 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
         },
     )
     assert resp.status_code == 200
-    final = fake.stream_calls[0]["messages"][-1]
+    from jbrain.agent.attachment_content import PICTURES_NOTE
+
+    *_, owner, final = fake.stream_calls[0]["messages"]
+    assert final.text == PICTURES_NOTE
     assert [im.media_type for im in final.images] == ["image/png"]
     assert base64.b64decode(final.images[0].data) == b"\x89PNGprior"
-    assert "carried forward" in final.text and "prior.png" in final.text
+    assert owner.images == ()
+    assert "carried forward" in owner.text and "prior.png" in owner.text
 
 
 def test_chat_anchors_a_captionless_photo_turn(
@@ -7621,7 +7626,7 @@ def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
     (166k tokens, 2027-01-02); after everything the turn records, it re-reads nothing."""
     import pymupdf
 
-    from jbrain.agent.attachment_content import PDF_PICTURES_NOTE
+    from jbrain.agent.attachment_content import PICTURES_NOTE
 
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
@@ -7640,7 +7645,7 @@ def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
     assert resp.status_code == 200
     messages = fake.stream_calls[0]["messages"]
     last = messages[-1]
-    assert last.text == PDF_PICTURES_NOTE and len(last.images) == 1
+    assert last.text == PICTURES_NOTE and len(last.images) == 1
     owner = next(m for m in messages if getattr(m, "text", "").startswith("read my book"))
     assert "chapter one" in owner.text and not owner.images
     assert messages.index(owner) < len(messages) - 1

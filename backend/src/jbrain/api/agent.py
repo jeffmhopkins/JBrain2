@@ -66,7 +66,7 @@ from jbrain.agent.asktools import split_candidates
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
     MAX_IMAGES_PER_TURN,
-    PDF_PICTURES_NOTE,
+    PICTURES_NOTE,
     anchored_image_content,
     build_attachment_content,
     carry_forward_content,
@@ -2229,11 +2229,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # can look at it (analyze_image) BY REFERENCE without the bytes; a vision-capable
     # route keeps the images inline as before.
     images = list(content.direct_images) if can_see_images else []
-    # A PDF's page pictures ride their own message after everything the turn records. The
-    # replay never shows them again, so wherever they sat the follow-up's prompt diverged:
-    # in the final message, ahead of a whole book's text, a follow-up re-read the book
-    # (166k tokens, owner, 2027-01-02). After it, the book stays in the cached prefix.
-    pdf_pictures = list(content.other_images) if can_see_images else []
+    # Pictures no follow-up replays (a PDF's textless pages, images carried unanchored from
+    # earlier turns) ride their own message after everything the turn records. Wherever they
+    # sat, the follow-up's prompt diverged there: in the final message, ahead of a whole
+    # book's text, a follow-up re-read the book (166k tokens, owner, 2027-01-02).
+    pictures_after = list(content.other_images) if can_see_images else []
     # An image attached THIS turn goes straight to its cache-stable home (the owner's
     # sloth conversation, 2026-08-23: the old shape paid the vision encode a second
     # time on the very next turn when the anchor moved the image into history). The
@@ -2291,7 +2291,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if not await _exact_replay(router, model_override):
             # A turn whose route can't be read gets the old shared ceiling.
             live_count = len(live_anchor[2]) if live_anchor is not None else 0
-            cap = min(cap, max(0, MAX_IMAGES_PER_TURN - len(images) - live_count))
+            shown = len(images) + len(pictures_after) + live_count
+            cap = min(cap, max(0, MAX_IMAGES_PER_TURN - shown))
         # On the local route its own budget, not what this turn's attachments left of
         # MAX_IMAGES_PER_TURN: that varies turn to turn, and a carried image falling off it
         # mid-history would force the full re-read that `trim_carried` exists to ration.
@@ -2315,7 +2316,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             carried, carried_notes = await carry_forward_content(
                 get_blob_store(request), unanchored, image_budget=image_budget
             )
-            images.extend(carried)
+            pictures_after.extend(carried)
             if carried_notes:
                 note_block = "\n\n".join(carried_notes)
                 attach_text = f"{attach_text}\n\n{note_block}" if attach_text else note_block
@@ -2446,8 +2447,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     ]
     # The turn's own message, which the pictures below may follow.
     owner_message = own_blocks[-1]
-    if pdf_pictures:
-        pictures = UserMessage(text=PDF_PICTURES_NOTE, images=tuple(pdf_pictures))
+    if pictures_after:
+        pictures = UserMessage(text=PICTURES_NOTE, images=tuple(pictures_after))
         own_blocks.append(pictures)
         unrecorded.append(pictures)
     conversation = [*conversation[:-1], *own_blocks]

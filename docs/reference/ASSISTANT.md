@@ -1786,8 +1786,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
 
   **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
   ten pages, and jerv spent minutes OCRing the rest). The attaching turn carries the text of the
-  first `MAX_PDF_PAGES` (10) pages, a picture of each of those with no text of its own (in a
-  message of its own after everything the turn records: the replay never shows a picture again,
+  first `MAX_PDF_PAGES` (10) pages, a picture of each of those with no text of its own for a
+  turn that sees pictures (in a message of its own after everything the turn records, with any
+  image carried unanchored from an earlier turn: the replay never shows such a picture again,
   so a follow-up's prompt diverges only there, where one in the owner's message, ahead of a
   book, re-read the book), then the text of the pages after them
   as far as the turn's window has room for (`attachment_content.pdf_text_budget`: half the
@@ -1798,7 +1799,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `last_page`), as much per call as the room left in the turn's context (`ToolContext.context`,
   which the loop updates after each step and each read adds to at once), and says where and
   why it stopped (a turn with no room left reads nothing and says to go on next turn); a
-  persona without the tool is told only what it was shown; pages with no text of their own are named for `ocr`. The inline text and a
+  persona without the tool is told only what it was shown; pages with no text of their own and no picture shown are named for `ocr`. The inline text and a
   turn's `read_pdf` results each stop at `MAX_PDF_TEXT_CHARS`, so the turn's replay record stays
   under `chat_replay.MAX_WIRE_CHARS` and the follow-up keeps the book. The file is untrusted:
   the text past the pictured pages, and every `read_pdf`, is read in `pdfpages`' isolated worker
