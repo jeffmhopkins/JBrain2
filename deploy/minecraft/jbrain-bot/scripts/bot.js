@@ -2643,6 +2643,9 @@ const finish = (b, status, fields) => {
   task = undefined;
   if (t.id) reply(t.id, status, { ...fields, obs: observe(b) });
   else reply(null, "reflex", { reflex: t.kind, result: status, ...fields });
+  // A shooter it fought and couldn't reach (shade by its home, trial 69: shot dead twice
+  // eating after the fight timed out) is one got away from: the routine holes up.
+  if (!t.id && t.kind === "defend" && status !== "done" && R.SHOOTERS.has(fields?.mob)) shotAt = system.currentTick;
   // A creeper it couldn't finish (out of reach, a ledge, a wall): fled next, not struck
   // again and again while the routine waits on it.
   if (!t.id && t.kind === "strike" && status !== "done") reflexQuietUntil.strike = system.currentTick + R.REFLEX_QUIET_TICKS;
@@ -2729,6 +2732,10 @@ const reflexes = (b, tick) => {
     fightingCreeper: Boolean(task?.creeper),
     quiet: new Set(Object.keys(reflexQuietUntil).filter((k) => tick < reflexQuietUntil[k])),
   });
+  // Shot from past sword reach (trial 69: a skeleton in the shade by its home killed it
+  // twice as it stood eating, no reflex at all for one 3 or more off): the routine holes up.
+  const shooter = hurt?.type.replace(/^minecraft:/, "");
+  if (hurt && hurt.d > R.DEFEND_NEAR && R.SHOOTERS.has(shooter)) shotAt = tick;
   if (!kind) return;
   const mob = by?.typeId.replace(/^minecraft:/, "");
   const why = {
@@ -2740,7 +2747,7 @@ const reflexes = (b, tick) => {
   }[kind];
   // A shooter got away from is still in bow range 8 off: the routine holes up out of its
   // arrows rather than walk back into them (obs.shot_at). Idle or busy, as a wait has no task.
-  if (kind === "retreat" && !R.CLOSE_RANGE.has(mob)) shotAt = tick;
+  if (kind === "retreat" && R.SHOOTERS.has(mob)) shotAt = tick;
   interrupt(b, `interrupted: ${why}`, { reflex: kind });
   // Answered once: only a fresh hit starts another.
   if (kind === "defend" || kind === "retreat") lastHurt = undefined;
@@ -3371,7 +3378,7 @@ const ops = {
       st.pause = false;
       next = Routine.step("wait", {}, { why: `a moment after ${st.last_verb}` });
     } else {
-      const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null, shot_at: shotAt ?? null };
+      const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null, shot_at: shotAt !== undefined && system.currentTick - shotAt <= R.SHOT_FRESH_TICKS ? shotAt : null };
       // No home yet and a bed to make one: where on open ground, found once (the routine
       // keeps it).
       // Not while busy, dead or underground, where the routine doesn't settle.

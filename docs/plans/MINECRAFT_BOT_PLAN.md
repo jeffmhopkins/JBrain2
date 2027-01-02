@@ -1550,6 +1550,12 @@ sleep in a bed at all.
     over a sand pit, and three walks there stopped the run. A site it can't walk to is
     now skipped for the next, with no fault, up to 4 in a row; past that each is a fault,
     and a mine done starts the count over.
+    Sent on from there, it passed the pit's site; then a skeleton in the shade by its
+    home, which had no wall, shot it dead twice as it stood eating. The defend reflex
+    only answers a hit from 3 blocks or nearer, so it did nothing about a shooter 12
+    off. Now a hit from a shooter past that reach, or a fight with one that ends
+    without a kill, counts as being shot at: by day and hurt, the routine digs a
+    covered hole where the bot stands and heals there (PR 3392's shot hole).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

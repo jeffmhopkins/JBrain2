@@ -1502,6 +1502,10 @@ export const ATTACKABLE = new Set([
   "wither_skeleton", "piglin_brute",
 ]);
 const NEVER_ATTACK = /^(player|villager|villager_v2|wandering_trader)$/;
+// Mobs that hurt from range: a hit from one past sword reach, or a fight with one not won,
+// is being shot at (the routine's shot hole), read only this long after.
+export const SHOOTERS = new Set(["skeleton", "stray", "bogged", "pillager", "witch", "blaze", "ghast", "piglin"]);
+export const SHOT_FRESH_TICKS = 30 * TPS;
 // The listed mobs that hurt from up close, never from range.
 export const CLOSE_RANGE = new Set([
   "zombie", "zombie_villager", "zombie_villager_v2", "husk", "drowned", "spider", "cave_spider",
