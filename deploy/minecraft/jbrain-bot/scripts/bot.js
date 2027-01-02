@@ -3050,7 +3050,11 @@ const setDownSoon = (tries = R.SET_DOWN_TRIES, wait = 2) =>
     // In a cave far under the column's top: the y 64 guess for a spawn whose height the game
     // keeps unset, as the game puts a player on the ground. Trial 73 (2027-01-02) came in
     // in a dripstone cave 30 under a mountain, and died there four times by day.
-    if (to === here && top && top.location.y + 1 - here.y >= R.SPAWN_CAVE_DEPTH) to = { x: here.x, y: top.location.y + 1, z: here.z };
+    // Never off its own bed (a roof or a canopy grown over it), nor out of the overworld.
+    const bed = bedSpot(me.dimension);
+    const byBed = bed && Math.hypot(here.x - bed.x, here.z - bed.z) <= R.SPAWN_BED_NEAR && Math.abs(here.y - bed.y) <= R.SPAWN_BED_NEAR;
+    const over = me.dimension.id === "minecraft:overworld";
+    if (to === here && over && !byBed && top && top.location.y + 1 - here.y >= R.SPAWN_CAVE_DEPTH) to = { x: here.x, y: top.location.y + 1, z: here.z };
     if (to !== here) me.teleport(to);
     // Its column still unread: looked at again, as a body guessed into the ground at y 64
     // suffocates there before anything else moves it (trial 40).

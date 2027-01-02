@@ -553,6 +553,7 @@ export const PILLAR_TICKS = 100;
 export const TOWER_KEEP = 4;
 // A new body this far under its column's top is in a cave: set on the ground above.
 export const SPAWN_CAVE_DEPTH = 8;
+export const SPAWN_BED_NEAR = 4;
 // A read in a chunk not loaded and ticking, and how many loops a task waits out such reads.
 export const UNLOADED = /not in a chunk currently loaded|LocationInUnloadedChunk/;
 export const UNLOADED_LOOPS = 40;
