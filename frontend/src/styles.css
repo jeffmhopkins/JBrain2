@@ -45919,7 +45919,7 @@ button.msgref:focus-visible,
 .assist {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -46216,8 +46216,7 @@ button.msgref:focus-visible,
   --glow-r: max(var(--assist-corner, 0px), var(--glow-w));
   position: absolute;
   inset: 0 0 auto;
-  /* The screen's height, not the page's: with the keyboard up, the bottom and its curves
-     sit behind it, cut off by .assist. */
+  /* The screen's, not the page's: with the keyboard up its bottom sits behind it. */
   height: max(100%, var(--assist-screen-h, 0px));
   overflow: hidden;
   border-radius: var(--assist-corner, 0px);
@@ -46367,8 +46366,8 @@ button.msgref:focus-visible,
   top: 50%;
   left: 50%;
   /* √2 of the screen's long side: the least that still covers every corner as it turns. */
-  width: 142vmax;
-  height: 142vmax;
+  width: max(142vmax, 1.42 * var(--assist-screen-h, 0px));
+  height: max(142vmax, 1.42 * var(--assist-screen-h, 0px));
   background: conic-gradient(
     var(--steel),
     var(--teal),

@@ -387,7 +387,11 @@ export function AssistApp(): ReactNode {
     // The glow frames the phone's screen, not the page: the keyboard shortens the page, and a
     // frame that shrank with it curved its bottom corners in over the app above the keyboard
     // (owner, 2027-01-02). Kept the screen's height, it runs on down behind the keyboard instead.
-    root.setProperty("--assist-screen-h", `${window.screen.height}px`);
+    // Again on a resize: the page isn't rebuilt when the phone turns or unfolds.
+    const screenH = () => root.setProperty("--assist-screen-h", `${window.screen.height}px`);
+    screenH();
+    window.addEventListener("resize", screenH);
+    return () => window.removeEventListener("resize", screenH);
   }, []);
   useEffect(
     () => () => {

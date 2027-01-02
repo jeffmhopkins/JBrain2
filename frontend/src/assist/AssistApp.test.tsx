@@ -501,21 +501,26 @@ describe("AssistApp", () => {
   });
 
   it("rounds the edge glow to the screen's own corners", () => {
+    const height = vi.spyOn(window.screen, "height", "get").mockReturnValue(915);
     try {
       window.history.replaceState(null, "", "/assist?top=24&bottom=16&corner=48");
       expect(screenCorner()).toBe(48);
       render(<AssistApp />);
       expect(document.documentElement.style.getPropertyValue("--assist-corner")).toBe("48px");
       // The frame keeps the screen's height, so the keyboard never pulls its corners up.
-      expect(document.documentElement.style.getPropertyValue("--assist-screen-h")).toBe(
-        `${window.screen.height}px`,
-      );
+      expect(document.documentElement.style.getPropertyValue("--assist-screen-h")).toBe("915px");
+      height.mockReturnValue(412);
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(document.documentElement.style.getPropertyValue("--assist-screen-h")).toBe("412px");
       window.history.replaceState(null, "", "/assist?corner=999");
       expect(screenCorner()).toBe(0);
     } finally {
       window.history.replaceState(null, "", "/assist");
       document.documentElement.style.removeProperty("--assist-corner");
       document.documentElement.style.removeProperty("--assist-screen-h");
+      height.mockRestore();
     }
   });
 
