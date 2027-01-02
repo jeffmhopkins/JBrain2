@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from jbrain.api import client_ip
 from jbrain.owner_tunnel import keys
 from jbrain.storage import FsOwnerKeyFiles
 
@@ -92,8 +93,12 @@ def test_every_site_sets_both_headers() -> None:
     assert 'header_up X-JBrain-Device "{args[1]}"' in snippet
     assert 'import app public ""' in caddyfile
     assert 'import app lan ""' in (_DEPLOY / "proxy-lan-conf.sh").read_text()
-    # The tunnel wildcard sites never reach the api, so they stamp nothing.
-    assert "X-JBrain-Ingress" not in (_DEPLOY / "proxy-preview-conf.sh").read_text()
+    # The tunnel wildcard sites stamp no ingress the app's sites use: the Coder preview's is
+    # its own name, which `client_ip.ingress` never grants anything to.
+    preview = (_DEPLOY / "proxy-preview-conf.sh").read_text()
+    stamped = [ln.split()[-1] for ln in preview.splitlines() if "header_up X-JBrain-Ingress" in ln]
+    assert stamped == ["coder-preview"]
+    assert "coder-preview" not in client_ip.INGRESSES
     assert "import /etc/caddy/owner/*.caddy" in caddyfile
 
 
@@ -146,7 +151,8 @@ class _Echo(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         _Echo.hits += 1
-        body = json.dumps({k.lower(): v for k, v in self.headers.items()}).encode()
+        echoed = {k.lower(): v for k, v in self.headers.items()}
+        body = json.dumps({**echoed, "echo-path": self.path}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -611,6 +617,20 @@ def test_a_caddy_that_never_listens_fails_instead_of_hanging(
             s.start()
     finally:
         s.stop()
+
+
+def test_a_coder_preview_host_reaches_only_its_api_route(stack: _Stack) -> None:
+    # jbrain.coder.preview: `<16 hex>-coder.<base>` is rewritten onto /__coder_preview/<slug>
+    # with the preview's own ingress name, whatever the client forged; any other name is 404.
+    stack.start()
+    slug = "0123456789abcdef"
+    seen = stack.get("http", f"{slug}-coder.preview.test")
+    assert seen["echo-path"] == f"/__coder_preview/{slug}/api/echo"
+    assert seen["x-jbrain-ingress"] == "coder-preview"
+    assert "x-jbrain-device" not in seen
+    for host in ("0123456789abcde-coder.preview.test", f"{slug}-coderx.preview.test"):
+        head, _ = stack.request("http", host)
+        assert head.startswith(b"HTTP/1.1 404"), (host, head)
 
 
 def test_the_growbot_port_advertises_no_http3(stack: _Stack) -> None:

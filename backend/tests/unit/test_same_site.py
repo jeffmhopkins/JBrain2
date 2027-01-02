@@ -561,3 +561,22 @@ def test_a_same_site_page_cannot_open_a_shell(repo: FakeAuthRepo) -> None:
             ):
                 pass
             assert exc.value.code == 4403, path
+
+
+def test_the_coder_preview_host_is_not_guarded(client: TestClient, repo: FakeAuthRepo) -> None:
+    # A preview page's own requests are same-site with the app and may carry a domain cookie;
+    # the preview route never reads or forwards the session, so the guard leaves it to its own
+    # gates (jbrain.coder.preview), which answer 404 here, not the guard's 403.
+    token = _owner_token(repo)
+    for method in ("GET", "POST"):
+        resp = client.request(
+            method,
+            "/__coder_preview/0123456789abcdef/main.js",
+            headers={**_cookie(token), "sec-fetch-site": "same-site", "sec-fetch-mode": "cors"},
+        )
+        assert resp.status_code == 404
+    resp = client.post(
+        "/__coder_previewx/a",
+        headers={**_cookie(token), "sec-fetch-site": "same-site", "sec-fetch-mode": "cors"},
+    )
+    assert resp.status_code == 403

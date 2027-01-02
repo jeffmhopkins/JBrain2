@@ -49,9 +49,14 @@ def _run(conf_dir: Path, **env: str) -> None:
 def test_conf_renders_the_wildcard_site_when_base_host_set(tmp_path: Path) -> None:
     _run(tmp_path, JBRAIN_JCODE_PREVIEW_BASE_HOST="box.example")
     rendered = (tmp_path / "preview.caddy").read_text()
-    # Every subdomain but GrowBot's (its own, more specific site) is refused, and nothing
-    # reaches the api through the wildcard any more.
-    assert rendered == "http://*.box.example {\n\trespond 404\n}\n"
+    # Every subdomain but GrowBot's (its own, more specific site) and a Coder preview's
+    # `<16 hex>-coder` is refused; a preview reaches only the api's /__coder_preview, under
+    # the ingress name only this site stamps.
+    assert rendered.startswith("http://*.box.example {\n")
+    assert "@coder header_regexp coder Host ^([0-9a-f]{16})-coder\\.\n" in rendered
+    assert "rewrite * /__coder_preview/{re.coder.1}{uri}" in rendered
+    assert "header_up X-JBrain-Ingress coder-preview" in rendered
+    assert rendered.endswith("\thandle {\n\t\trespond 404\n\t}\n}\n")
     assert "http://growbot.box.example {" in (tmp_path / "growbot.caddy").read_text()
 
 

@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setYouTubeLookups } from "../api/client";
+import { setLinkCardLookups } from "../api/client";
 import { LinkHostContext, Markdown } from "./markdown";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  setYouTubeLookups(true);
+  setLinkCardLookups(true);
 });
 
 function stubMeta(title: string | null) {
@@ -98,7 +98,7 @@ describe("YouTube link cards", () => {
 
   it("asks nothing of the owner routes when lookups are off (a share page)", () => {
     const fetchMock = stubMeta("x");
-    setYouTubeLookups(false);
+    setLinkCardLookups(false);
     const { container } = render(<Markdown text="https://youtu.be/Ab3_-Ab3_-7" />);
     expect(container.querySelector(".md-yt img")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();

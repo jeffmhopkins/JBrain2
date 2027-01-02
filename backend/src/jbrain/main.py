@@ -345,6 +345,7 @@ from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
 from jbrain.coder import llm_route as coder_llm_route
 from jbrain.coder import mcp_route as coder_mcp_route
+from jbrain.coder import preview as coder_preview
 from jbrain.coder import pty_bridge as coder_pty
 from jbrain.coder import routes as coder_routes
 from jbrain.coder import supervisor as coder_sup
@@ -562,6 +563,7 @@ from jbrain.web.reddit import RedditReader
 from jbrain.web.tavily_health import NOTIFY_KIND as TAVILY_NOTIFY_KIND
 from jbrain.web.tavily_health import TavilyHealth
 from jbrain.web.tavily_usage import TavilyUsage
+from jbrain.web.x_card import XCardFetcher
 from jbrain.web.youtube import youtube_page
 from jbrain.web.youtube_card import YouTubeCardFetcher
 from jbrain.wiki.actions import WIKI_SPECS
@@ -1507,6 +1509,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.favicon_fetcher = FaviconFetcher()
         # The thumbnail and title behind a chat reply's YouTube link card, fetched on-box.
         app.state.youtube_card_fetcher = YouTubeCardFetcher()
+        # The account and words behind an X post card a reply asks to show, fetched on-box.
+        app.state.x_card_fetcher = XCardFetcher()
         # jerv's weather lookup (docs/reference/DESIGN.md "weather_card tool-view") — a direct,
         # pinned Open-Meteo upstream, the same sandboxed-web posture as search. Merged
         # into the web handlers so it rides the existing `web` permission gate; the
@@ -3714,6 +3718,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(coder_routes.router, prefix="/api")
     app.include_router(coder_pty.router, prefix="/api")
     app.include_router(coder_vnc.router, prefix="/api")
+    app.include_router(coder_preview.router, prefix="/api")
+    app.include_router(coder_preview.host_router)
     # The job launcher: owner REST proxy + run mirror + share mint, the owner terminal WS,
     # and the public results/download surface (no owner dep). All owner-gated except the
     # public jlaunch_share reads, which are token-in-path + rate-limited + noindex.

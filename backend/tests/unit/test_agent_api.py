@@ -3654,7 +3654,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v141") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v142") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -4398,6 +4398,79 @@ def test_youtube_card_outage_is_503_and_not_cached(client: TestClient, repo: Fak
         assert client.get("/api/agent/youtube/OUTAGEvid01").status_code == 503
         assert client.get("/api/agent/youtube/OUTAGEvid01/thumbnail").status_code == 503
     assert len(calls) == 4
+
+
+# --- GET /api/agent/x/{id} (chat X post cards) -------------------------------
+
+
+def _x_transport(calls: list[str]) -> "object":
+    import json as _json
+
+    import httpx
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.host == "publish.x.com" and "/404" not in request.url.params["url"]:
+            body = {
+                "author_name": "Basha",
+                "author_url": "https://x.com/BashaReport",
+                "html": "<blockquote><p>Night sky https://t.co/a pic.x.com/Ab1</p></blockquote>",
+            }
+            return httpx.Response(200, content=_json.dumps(body))
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handle)
+
+
+def test_x_card_route_requires_owner(client: TestClient) -> None:
+    assert client.get("/api/agent/x/20").status_code == 401
+
+
+def test_x_card_meta_is_fetched_once_and_misses_are_cached(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    from jbrain.web.x_card import XCardFetcher
+
+    login(client, repo)
+    calls: list[str] = []
+    client.app.state.x_card_fetcher = XCardFetcher(  # type: ignore[attr-defined]
+        transport=_x_transport(calls)  # type: ignore[arg-type]
+    )
+    for _ in range(2):
+        resp = client.get("/api/agent/x/1870000000000000001")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "author": "Basha",
+            "handle": "BashaReport",
+            "text": "Night sky https://t.co/a",
+            "media": True,
+        }
+        assert client.get("/api/agent/x/404").status_code == 404
+    assert len(calls) == 2
+    # A malformed id never leaves the box.
+    for bad in ("abc", "0123", "12345678901234567890", "20%0A"):
+        assert client.get(f"/api/agent/x/{bad}").status_code == 404
+    assert len(calls) == 2
+
+
+def test_x_card_outage_is_503_and_not_cached(client: TestClient, repo: FakeAuthRepo) -> None:
+    import httpx
+
+    from jbrain.web.x_card import XCardFetcher
+
+    login(client, repo)
+    calls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(503)
+
+    client.app.state.x_card_fetcher = XCardFetcher(  # type: ignore[attr-defined]
+        transport=httpx.MockTransport(handle)
+    )
+    for _ in range(2):
+        assert client.get("/api/agent/x/1870000000000000002").status_code == 503
+    assert len(calls) == 2
 
 
 def test_model_message_frames_a_proposal_outcome_as_data() -> None:

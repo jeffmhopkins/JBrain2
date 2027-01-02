@@ -923,10 +923,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v137: songs that follow one another go in video_assets more_audio.
         # v139: a video to check goes to a reviewer, which watches it.
         # v140: a web cite copies the marker its result names, never counts sources.
-        # v141: a PDF's own text is read with read_pdf; ocr is for pictures and scans.
+        # v141: an X post link is a plain link unless showing it is the point; then `![…](…)`.
+        # v142: a PDF's own text is read with read_pdf; ocr is for pictures and scans.
         "jerv": (
-            "agent-jerv-v141",
-            "38c4ec6d674020278eb5b1b8876f38587e2f3b41a90ff40908145d437e1d54e0",
+            "agent-jerv-v142",
+            "c0473db45becca498414d3ded2f0f0c63a50cedea12337d594addaaf688bb758",
         ),
         "archivist": (
             "agent-archivist-v16",

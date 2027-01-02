@@ -1,0 +1,92 @@
+/* An X post a reply chose to show (agent/XPostCard.tsx): the account and its words at rest,
+   X's embedded post once tapped. X's embed is 250 to 550 wide and sizes its own height. */
+.md-xp {
+  margin: calc(8px * var(--font-scale)) 0 calc(4px * var(--font-scale));
+  max-width: 550px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  overflow: hidden;
+  background: var(--surface);
+}
+.md-xp-rest {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  width: 100%;
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.md-xp-rest:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.md-xp-who {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+}
+.md-xp-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-xp-handle {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-xp-text {
+  font-size: var(--fs-secondary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.md-xp-cue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.md-xp-play {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  flex: none;
+}
+.md-xp-play::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  border-left: 6px solid var(--text);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+.md-xp-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--surface);
+}
+.md-xp-sub {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 calc(12px * var(--font-scale)) calc(8px * var(--font-scale));
+  font-size: var(--fs-micro);
+}
+.md-xp-sub a {
+  color: var(--text-3);
+  text-decoration: none;
+}

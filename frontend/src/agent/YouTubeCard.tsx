@@ -5,13 +5,10 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { type YouTubeMeta, youtubeMeta, youtubeThumbUrl } from "../api/client";
+import { usePlayOne } from "./playOne";
 import type { YouTubeRef } from "./youtube";
 
 const EMBED_ORIGIN = "https://www.youtube-nocookie.com";
-
-// One video plays at a time: starting a card stops whichever one was playing, so two live
-// streams never talk over each other.
-let stopPlaying: (() => void) | null = null;
 
 export function YouTubeCard({ video }: { video: YouTubeRef }): ReactNode {
   const { id, start } = video;
@@ -29,15 +26,7 @@ export function YouTubeCard({ video }: { video: YouTubeRef }): ReactNode {
     };
   }, [id]);
 
-  useEffect(() => {
-    if (!playing) return;
-    const stop = () => setPlaying(false);
-    stopPlaying?.();
-    stopPlaying = stop;
-    return () => {
-      if (stopPlaying === stop) stopPlaying = null;
-    };
-  }, [playing]);
+  usePlayOne(playing, () => setPlaying(false));
 
   const thumb = thumbFailed ? null : youtubeThumbUrl(id);
   const watchUrl = `https://www.youtube.com/watch?v=${id}${start ? `&t=${start}s` : ""}`;

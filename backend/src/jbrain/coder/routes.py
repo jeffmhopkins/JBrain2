@@ -23,6 +23,7 @@ from jbrain.api.deps import OwnerDep
 from jbrain.api.settings import get_settings_store
 from jbrain.coder import desktop as coder_desktop
 from jbrain.coder import netmode
+from jbrain.coder import preview as coder_preview
 from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.registry import SID_RE
@@ -232,6 +233,9 @@ async def stop_session(request: Request, owner: OwnerDep, sid: str) -> dict[str,
         row = await coder_sessions.stop(deps, owner_ctx(owner.id), _sid(sid), reason="owner")
     except CoderRefused as exc:
         raise refused(exc) from None
+    # Off at stop (CODER_SESSIONS_PLAN C4); a stop from anywhere else is caught by the
+    # preview's own re-check of the session's state.
+    coder_preview.previews_of(request.app).turn_off(sid)
     return row.public()
 
 
@@ -243,6 +247,7 @@ async def delete_session(request: Request, owner: OwnerDep, sid: str) -> dict[st
         row = await coder_sessions.delete(deps, owner_ctx(owner.id), _sid(sid))
     except CoderRefused as exc:
         raise refused(exc) from None
+    coder_preview.previews_of(request.app).turn_off(sid)
     return row.public()
 
 
