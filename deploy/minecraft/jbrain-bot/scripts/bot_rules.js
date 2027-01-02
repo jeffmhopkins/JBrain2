@@ -1510,12 +1510,13 @@ export const CLOSE_RANGE = new Set([
 
 /** Why the bot may not shear this entity, or null if it may. `e` is { typeId, nameTag,
  * tamed, sheared, baby }: a grown, unsheared sheep that no one named. */
+export const SHORN = "that sheep is already sheared";
 export const shearRefusal = (e) => {
   if (bare(e.typeId) !== "sheep") return "the bot shears only sheep";
   if (e.nameTag) return "the bot never shears a sheep with a name tag";
   if (e.tamed) return "the bot never shears a tamed animal";
   if (e.baby) return "a lamb can't be sheared";
-  if (e.sheared) return "that sheep is already sheared";
+  if (e.sheared) return SHORN;
   return null;
 };
 

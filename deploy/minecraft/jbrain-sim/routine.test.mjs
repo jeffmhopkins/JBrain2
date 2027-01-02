@@ -862,6 +862,10 @@ test("no home and no bed: wool from sheep (shears or none), planks, then a bed a
   r.learn(seen, { status: "failed", why: "no sheep the bot may shear within 40 blocks: the ones near can't be reached" }, gave);
   roam = r.decide(lost({ shears: 1 }, sheep), gave);
   assert.deepEqual([roam.verb, roam.roam, gave.shear_far], ["go_to", true, false]);
+  // Lambs alone in sight: a leg on as well.
+  const lambs = state();
+  r.learn(r.decide(lost({ shears: 1 }, sheep), lambs), { status: "failed", why: "no sheep the bot may shear within 40 blocks: none near will grow wool soon" }, lambs);
+  assert.deepEqual([r.decide(lost({ shears: 1 }, sheep), lambs).verb, lambs.shear_far], ["go_to", false]);
   st.shear_tries = 8;
   assert.equal(r.decide(lost({ shears: 1 }), st).verb, "collect");
   assert.match(r.decide(lost({ shears: 1, oak_log: 2, wooden_sword: 1, wooden_pickaxe: 1 }), st).why, /looks again tomorrow/);

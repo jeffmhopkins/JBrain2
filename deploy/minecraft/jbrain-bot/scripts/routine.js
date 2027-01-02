@@ -1166,7 +1166,7 @@ export const learn = (s, answer, st) => {
     if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");
-    st.shear_far = /can't be reached$/.test(outcome);
+    st.shear_far = /(can't be reached|will grow wool soon)$/.test(outcome);
     st.fails = 0;
     return;
   }
