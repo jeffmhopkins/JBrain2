@@ -1335,6 +1335,19 @@ test("a new world's spawn at the build limit: spawned and respawned on the groun
     assert.deepEqual(bot.location, { x: 0.5, y: 64.5625, z: 0.5 });
     sim.overworld.setBlockAt({ x: 0, y: 64, z: 0 }, undefined);
     sim.overworld.setBlockAt({ x: 0, y: 68, z: 0 }, undefined);
+    // In a cave's air under a mountain (the guess inside it, trial 73): up onto its top.
+    sim.overworld.setBlockAt({ x: 0, y: 63, z: 0 }, "minecraft:stone");
+    for (let y = 66; y <= 90; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:stone");
+    bot.respawn = function () {
+      this.respawned += 1;
+      this.location = { x: 0.5, y: 64, z: 0.5 };
+      return true;
+    };
+    sim.die(bot);
+    send({ op: "respawn", id: "r5" });
+    sim.advance(3);
+    assert.deepEqual(bot.location, { x: 0.5, y: 91, z: 0.5 });
+    for (let y = 63; y <= 90; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, undefined);
   } finally {
     world.getDefaultSpawnLocation = was;
   }
@@ -1888,6 +1901,8 @@ test("a shooter that hurt it from past sword reach, or fled a fight, holes the r
 
 test("under rock an unarmed bot fights back with its pickaxe, as a tunnel is no way away", () => {
   const bot = spawn();
+  // Its spawn's set-down done first: a new body this deep is lifted out of the cave.
+  sim.advance(3);
   bot.inventory.setItem(3, new ItemStack("minecraft:stone_pickaxe", 1));
   bot.location = { x: 0, y: 40, z: 0 };
   sim.overworld.setBlockAt({ x: 0, y: 43, z: 0 }, "minecraft:deepslate");
