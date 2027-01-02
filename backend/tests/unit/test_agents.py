@@ -922,9 +922,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v137: songs that follow one another go in video_assets more_audio.
         # v139: a video to check goes to a reviewer, which watches it.
         # v140: a web cite copies the marker its result names, never counts sources.
+        # v141: an X post link is a plain link unless showing it is the point; then `![…](…)`.
         "jerv": (
-            "agent-jerv-v140",
-            "08c767b1865196b759abed123ab99a9d072869fd3cf383583667c1171f7a3173",
+            "agent-jerv-v141",
+            "f01491e1bd580d27ccd818a7acacf6529e5c105dba8c5fa0fd3a886d1ce2e5d8",
         ),
         "archivist": (
             "agent-archivist-v16",

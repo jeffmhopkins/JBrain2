@@ -562,6 +562,7 @@ from jbrain.web.reddit import RedditReader
 from jbrain.web.tavily_health import NOTIFY_KIND as TAVILY_NOTIFY_KIND
 from jbrain.web.tavily_health import TavilyHealth
 from jbrain.web.tavily_usage import TavilyUsage
+from jbrain.web.x_card import XCardFetcher
 from jbrain.web.youtube import youtube_page
 from jbrain.web.youtube_card import YouTubeCardFetcher
 from jbrain.wiki.actions import WIKI_SPECS
@@ -1507,6 +1508,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.favicon_fetcher = FaviconFetcher()
         # The thumbnail and title behind a chat reply's YouTube link card, fetched on-box.
         app.state.youtube_card_fetcher = YouTubeCardFetcher()
+        # The account and words behind an X post card a reply asks to show, fetched on-box.
+        app.state.x_card_fetcher = XCardFetcher()
         # jerv's weather lookup (docs/reference/DESIGN.md "weather_card tool-view") — a direct,
         # pinned Open-Meteo upstream, the same sandboxed-web posture as search. Merged
         # into the web handlers so it rides the existing `web` permission gate; the
