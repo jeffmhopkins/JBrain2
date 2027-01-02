@@ -551,6 +551,9 @@ export const PILLAR_RISE = 1.05;
 export const PILLAR_JUMP_TICKS = 12;
 export const PILLAR_TICKS = 100;
 export const TOWER_KEEP = 4;
+// Kinds a collect takes only from near its own level, and how far under its feet.
+export const SURFACE_KINDS = new Set(["dirt", "grass_block"]);
+export const SURFACE_BELOW = 3;
 // Out of shallow water at a bank: how many blocks a walk puts under its feet.
 export const WADES_MAX = 3;
 // How near its goal's column the bot must be for the stair up: a walk there came this close.

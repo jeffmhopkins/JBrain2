@@ -864,6 +864,29 @@ test("collect waits for the protected points, then takes the nearest unprotected
   assert.ok(sim.overworld.entities.some((e) => e.item?.typeId === "minecraft:diamond"));
 });
 
+test("collect takes ground cover only from near its own level, never down in a cave", () => {
+  const bot = spawn();
+  bot.auto = true;
+  protectNone();
+  // A pit's floor 8 under its ledge, dirt on it.
+  sim.overworld.groundY = 50;
+  try {
+    for (let x = 2; x <= 6; x++) sim.overworld.setBlockAt({ x, y: 55, z: 0 }, "minecraft:stone");
+    for (let x = -2; x <= 1; x++) sim.overworld.setBlockAt({ x, y: 63, z: 0 }, "minecraft:stone");
+    sim.overworld.setBlockAt({ x: 4, y: 56, z: 0 }, "minecraft:dirt");
+    send({ op: "collect", id: "c0", block: "dirt", count: 1 });
+    loops(3);
+    assert.match(final("c0").outcome, /^no more dirt in reach/, JSON.stringify(final("c0")));
+    // Wood still comes from low down.
+    sim.overworld.setBlockAt({ x: 4, y: 56, z: 0 }, "minecraft:oak_log");
+    send({ op: "collect", id: "c1", block: "oak_log", count: 1 });
+    loops(40);
+    assert.equal(final("c1").outcome, "count reached", JSON.stringify(final("c1")));
+  } finally {
+    sim.overworld.groundY = 63;
+  }
+});
+
 test("collect refuses what isn't natural, and says which tool or block is missing", () => {
   const bot = spawn();
   protectNone();
