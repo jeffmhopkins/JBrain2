@@ -573,6 +573,11 @@ export function ControlsSheet({
 
   return (
     <Sheet title={watchTitle(state)} onClose={onClose}>
+      {onOpen && (
+        <button type="button" className="wg-btn wg-openw" onClick={onOpen}>
+          Open the widget
+        </button>
+      )}
       {state.helper && (
         <div className="seg-row wg-tabs" role="tablist" aria-label="Widget">
           {(["controls", "helper"] as const).map((t) => (
@@ -609,11 +614,6 @@ export function ControlsSheet({
               onChange={(v) => setDraft((d) => ({ ...d, [c.name]: v }))}
             />
           ))}
-          {onOpen && (
-            <button type="button" className="wg-btn wg-openw" onClick={onOpen}>
-              Open the widget
-            </button>
-          )}
           <div className="wg-btns">
             <button type="button" className="wg-btn go" onClick={() => void press(null)}>
               <span aria-hidden="true">↻</span> {dirty ? "Apply and refresh" : "Refresh"}
