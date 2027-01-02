@@ -1705,7 +1705,10 @@ const collectTask = (q, b, tick) => {
   const find = (b, tick) => {
     const pos = { ...b.location, dim: b.dimension.id };
     const r = R.COLLECT_RANGE;
-    const from = { x: Math.floor(origin.x) - r, y: Math.floor(origin.y) - 16, z: Math.floor(origin.z) - r };
+    // Ground cover is everywhere at its own level: never from down in a cave by it (trial
+    // 70 died three nights running to skeletons in one beside its spawn, after dirt).
+    const below = R.SURFACE_KINDS.has(q.block.replace(/^minecraft:/, "")) ? R.SURFACE_BELOW : 16;
+    const from = { x: Math.floor(origin.x) - r, y: Math.floor(origin.y) - below, z: Math.floor(origin.z) - r };
     const to = { x: Math.floor(origin.x) + r, y: Math.floor(origin.y) + 16, z: Math.floor(origin.z) + r };
     let hits = [];
     try {

@@ -1556,6 +1556,11 @@ sleep in a bed at all.
     off. Now a hit from a shooter past that reach, or a fight with one that ends
     without a kill, counts as being shot at: by day and hurt, the routine digs a
     covered hole where the bot stands and heals there (PR 3392's shot hole).
+    Trial 70 (seed 2051198719) found no sheep on day one. At dusk its hole wanted
+    dirt for a cover, and the nearest dirt lay on the floor of a cave by its spawn: it
+    died there to skeletons three times, respawning beside it each time. Dirt and grass
+    are now collected only from 3 blocks under its feet or higher; wood, stone and ores
+    still come from lower down.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
