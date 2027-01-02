@@ -1,6 +1,6 @@
 ---
 name: future_task
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -60,7 +60,9 @@ the work, and reply; the owner's phone hears when it is done. Use it when the ow
 back on this next week", "look again on Monday", or when work has to wait more than an hour
 (a status that changes slowly, a price to watch, a follow-up after a deadline). For telling
 the owner something at a time ("remind me", "set a timer"), use reminder instead. If the
-owner wants both a ping and the work, set both.
+owner wants both a ping and the work, set both. To keep a widget fresh ("rerun it every 6
+hours until the trip"), use `widget schedule`, never future tasks: one schedule, one OK, and no
+turn of yours per run.
 
 It runs once, or repeats a few times with every_minutes and times (2 to 10 runs, an hour to 90
 days apart); fit the whole ask into one booking, since a repeat is never extended later. A

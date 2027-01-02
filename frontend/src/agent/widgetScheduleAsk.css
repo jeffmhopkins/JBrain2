@@ -1,0 +1,18 @@
+/* widget_schedule_ask: the one-tap OK for a schedule jerv set after outside text. The words and
+   why wrap over the full line, the buttons under them. Its own file: styles.css sits at the
+   lint's size cap. */
+.wsa-ask {
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.wsa-ask .pc-receipt-txt {
+  flex-basis: 100%;
+}
+.wsa-why {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+}
+.wsa-ask .wg-btns {
+  margin-left: auto;
+}

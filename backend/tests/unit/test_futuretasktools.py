@@ -478,3 +478,20 @@ def test_owner_words_speak_to_the_owner() -> None:
     assert futuretasktools.owner_words(BookingRefused("x", "chat")).startswith("This chat")
     assert "Expired" in futuretasktools.owner_words(futuretasktools.ProposalExpired("x"))
     assert futuretasktools.owner_words(BookingRefused("as it was")) == "as it was"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_one_turn_that_hits_one_limit_again_shows_one_card_not_several() -> None:
+    # On the box one turn tried four bookings against one full chat and stacked four cards.
+    repo = FakeRepo()
+    for _ in range(MAX_OPEN_PER_CHAT):
+        await _tool(repo)(_set(), _ctx())
+    ctx = _ctx()
+    first = await _tool(repo)(_set(), ctx)
+    again = await _tool(repo)(_set(), ctx)
+    assert isinstance(first, ToolOutput) and _view(first)["limit"] == "chat"
+    assert isinstance(again, ToolOutput) and again.view is None
+    assert again.result_brief == "not booked" and "already has this turn's card" in again
+    # A new turn starts over: its first refusal shows its card.
+    assert _view(await _tool(repo)(_set(), _ctx()))["limit"] == "chat"
