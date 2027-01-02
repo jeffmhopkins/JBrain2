@@ -1,13 +1,13 @@
 /* ---- Favorite chats (owner, 2027-01-02) ----------------------------------------------------
    A long press on the open chat's name stars it, so the name is pressed, never read: the
    hold's word selection and the iOS callout would sit over the star it just drew. */
-.session-title {
+.top-bar .session-title {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 /* A starred name ellipsizes inside its own span, so the star past it is never cut off. */
-.session-title:has(.title-star) {
+.top-bar .session-title:has(.title-star) {
   display: flex;
   align-items: center;
 }

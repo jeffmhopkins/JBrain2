@@ -534,6 +534,19 @@ export function HomeScreen({
   const segLabels =
     seg.mode === "research" && fb.active?.agent === "teacher" ? { research: "Teacher" } : undefined;
 
+  // A long press on the open chat's name stars it, and another unstars it (owner, 2027-01-02).
+  // A helper or a debug chat has no star of its own, and the watch's day chat has no rail star
+  // to take one back off, so their names keep only the tap.
+  const starChat = fb.active;
+  const setPolicy = fb.setPolicy;
+  const favoriteToggle =
+    starChat &&
+    setPolicy &&
+    !starChat.parent_session_id &&
+    starChat.origin !== "debug" &&
+    starChat.agent !== "jerv_light"
+      ? () => setPolicy(starChat.id, { favorite: starChat.favorite !== true })
+      : undefined;
   // In a conversation tab the open chat's name owns the top bar (a tap reopens the
   // list), so the transcript starts right under it; other modes keep the wordmark.
   // The empty fallback names the tab, and a Teacher chat reads "Teacher".
@@ -542,14 +555,6 @@ export function HomeScreen({
   // Entry's open note conversation owns the bar differently from the other two: the title
   // is the note's own chat and the slot carries a BACK ARROW, because the way out of a
   // note is back to the list rather than sideways into a chat picker.
-  // A long press on the open chat's name stars it, and another unstars it (owner, 2027-01-02).
-  // A helper or a debug chat has no star of its own, so its name keeps only the tap.
-  const starChat = fb.active;
-  const setPolicy = fb.setPolicy;
-  const favoriteToggle =
-    starChat && setPolicy && !starChat.parent_session_id && starChat.origin !== "debug"
-      ? () => setPolicy(starChat.id, { favorite: starChat.favorite !== true })
-      : undefined;
   const fbSession =
     conversational && !noteOpen
       ? {

@@ -123,9 +123,11 @@ const PRINCIPAL: Principal = {
   label: "Mock device",
 };
 
+// A chat's own switches the app PATCHes (the star, read aloud, …), by chat id.
+const mockSessionPatches: Record<string, Record<string, unknown>> = {};
+
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 // The Kept shelf: what was tagged Keep in chats since deleted (CHAT_PANEL_TABS_PLAN W3).
-const mockSessionPatches: Record<string, Record<string, unknown>> = {};
 const mockKept: KeptArtifact[] = [
   {
     id: "kept-1",
@@ -8260,13 +8262,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (i >= 0) externalLlm.splice(i, 1);
     return new Response(null, { status: 204 });
   }
-  // --- A note's own conversation (Entry's main view) ---
-  // The one fixture thread, on the fully-analyzed note: `GET /notes/{id}/thread` answers
-  // which session a note has, `/api/sessions` lists it, and its transcript is a real
-  // settled turn — reasoning, a tool call, and an open question set — so tapping that note
-  // in mock mode draws the Thought chip, the Worked block, the step rows and the question
-  // block, not an empty box. Every other note answers null, which is the ordinary state of
-  // a note the box has not read yet.
   // A chat's own switches (the star, read aloud, …), kept so the next list read shows them.
   const sessionPatchPath = path.match(/^\/api\/sessions\/([^/]+)$/);
   if (sessionPatchPath && method === "PATCH") {
@@ -8275,6 +8270,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
     mockSessionPatches[sid] = { ...mockSessionPatches[sid], ...body };
     return new Response(null, { status: 204 });
   }
+  // --- A note's own conversation (Entry's main view) ---
+  // The one fixture thread, on the fully-analyzed note: `GET /notes/{id}/thread` answers
+  // which session a note has, `/api/sessions` lists it, and its transcript is a real
+  // settled turn — reasoning, a tool call, and an open question set — so tapping that note
+  // in mock mode draws the Thought chip, the Worked block, the step rows and the question
+  // block, not an empty box. Every other note answers null, which is the ordinary state of
+  // a note the box has not read yet.
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
     // The Chats rows' timer chips: the renders chat holds the strip's three reminders, and the

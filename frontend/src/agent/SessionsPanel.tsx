@@ -610,7 +610,8 @@ function SessionRow({
   const dragging = drag !== null && drag.axis === "h";
   const watch = session.agent === "jerv_light";
   // An archived one (retention archives them too) keeps its way back out.
-  const starrable = onFavorite !== undefined;
+  // An archived favorite shows only under Archived, so a star there would change nothing seen.
+  const starrable = onFavorite !== undefined && !isArchived;
   const width = railWidth(
     watch
       ? WATCH_RAIL_BUTTONS + (isArchived ? 1 : 0)
@@ -719,7 +720,7 @@ function SessionRow({
       )}
       {!renaming && offset < 0 && !watch && (
         <div className={`session-rail ${starrable ? "rail-6" : "rail-5"}`}>
-          {onFavorite && (
+          {starrable && onFavorite && (
             <button
               type="button"
               className="rail-btn rail-favorite"

@@ -1159,6 +1159,13 @@ describe("favorite chats", () => {
     expect(onFavorite).toHaveBeenCalledWith("s1", false);
   });
 
+  it("has no star on an archived chat's rail, where a star would change nothing seen", () => {
+    panel([session({ status: "archived" })]);
+    swipeOpen();
+    expect(document.querySelector(".session-rail.rail-5")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "favorite" })).not.toBeInTheDocument();
+  });
+
   it("lists a starred chat under Favorites and still under Today, with its star", () => {
     panel([
       session({ id: "a", title: "Road trip", last_active_at: today, favorite: true }),
