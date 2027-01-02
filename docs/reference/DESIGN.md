@@ -5992,6 +5992,13 @@ jcode, whose **Code** tile went in C5.
   two places, not running, could not sign in) with **Reconnect**. A stopped session's
   Desktop tab shows the same Start again panel; a restart without the desktop takes the
   tab away.
+- **Split stage.** While the session runs, Terminal and Desktop don't replace the chat: their
+  view takes the top of the stage and the chat (the reasoning, the Worked rows, the composer)
+  stays live under it, so the owner watches the agent think while it works. Terminal takes half
+  the height; Desktop is as tall as its 16:10 screen needs at the phone's width, up to half. On
+  a landscape screen (a sideways phone too) the two sit side by side, the view the larger at
+  60%. Chat alone is the Chat tab. A stopped session doesn't split: each tab shows its one
+  Start again panel. Preview can join the split by marking its pane `coder-split-top`.
 
 **Departures from the mock.** The list opens from its own **Coder** tile, not from the
 Code tile, which went with jcode. No *Archived* bucket: the api has no archive, so the list is

@@ -1,7 +1,8 @@
 // One Coder session (CODER_SESSIONS_PLAN C4; binding mock
 // docs/mocks/coder-session/a-own-screen.html): a slim header (back, state dot, repo · branch,
 // the network chip, ⋯), then compact tabs Chat | Terminal | Preview, and Desktop when the
-// session runs one (C6b).
+// session runs one (C6b). While the session runs, Terminal and Desktop split the stage: their
+// view on top and the chat below, so the owner watches the agent reason while it works.
 //
 // The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
 // chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
@@ -127,7 +128,12 @@ export function CoderSessionScreen({
   // pick, and an ask card's answer (sent in the current mode) leaves it as it was.
   const [sentMode, setSentMode] = useState(mode);
   // Its ask cards are a chat's questions too: no notification for one while its chat shows.
-  useNativeViewing(tab === "chat" ? (fb.active?.id ?? null) : null);
+  // A running session's Terminal and Desktop keep the chat in view under them. Stopped, each
+  // tab shows its own Start again panel alone, not two of them stacked.
+  const running = row.state === "running";
+  const split = running && tab !== "chat";
+  const chatShown = tab === "chat" || split;
+  useNativeViewing(chatShown ? (fb.active?.id ?? null) : null);
   const { requestOpen } = fb;
   const sessionId = row.session_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: open once per chat id; requestOpen is a fresh closure each render
@@ -249,7 +255,6 @@ export function CoderSessionScreen({
     }
   };
 
-  const running = row.state === "running";
   const dot = stateDot(row.state);
   const title = repoLabel(row.repo_url);
   // A plan turn that has answered is a proposal waiting on the owner, shown with only the
@@ -387,8 +392,11 @@ export function CoderSessionScreen({
           {refusal ?? fb.refusal}
         </p>
       )}
-      <div className="coder-stage">
-        <div className="coder-pane" style={{ display: tab === "chat" ? undefined : "none" }}>
+      <div className={`coder-stage${split ? " coder-split" : ""}`}>
+        <div
+          className="coder-pane coder-split-chat"
+          style={{ display: chatShown ? undefined : "none" }}
+        >
           <div className="fb-shell">
             <LinkHostContext.Provider value={true}>
               <AgentTranscript
@@ -440,7 +448,7 @@ export function CoderSessionScreen({
           )}
         </div>
         <div
-          className="jcode-clipanel coder-pane"
+          className="jcode-clipanel coder-pane coder-split-top"
           style={{ display: tab === "term" ? undefined : "none" }}
         >
           {running && termOpened && termNote === null ? (
@@ -485,7 +493,7 @@ export function CoderSessionScreen({
           )}
         </div>
         {tab === "desktop" && (
-          <div className="coder-pane">
+          <div className="coder-pane coder-split-top coder-split-desktop">
             {running ? (
               <DesktopPane sid={row.sid} onNotRunning={() => void reread()} />
             ) : (
