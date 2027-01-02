@@ -1584,6 +1584,10 @@ sleep in a bed at all.
     a witch by its home threw potions at it as it waited for dark, and it died there four
     times. Shot at by dusk or dark, it now digs the night's hole where it stands, rather
     than wait in range or walk home through it; by day, as before, the shot hole rests.
+    Trial 76 (seed 1617416285) made its bed on day one in a spruce forest, then stopped:
+    no open, level ground under open sky within reach for a home. With a bed and no such
+    ground, it now walks on a leg at a time by day to look again, a few legs a run, and
+    digs in for the night as a bot with no bed does.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

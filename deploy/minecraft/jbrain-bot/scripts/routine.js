@@ -93,6 +93,9 @@ export const REST_MAX_TICKS = 2400;
 export const SHOT_HOLES = 3;
 // A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
 export const WALK_GAIN = 4;
+// With a bed and no open ground for a home in the pack's reach: legs walked on to look again.
+export const SETTLE_LEG = 48;
+export const SETTLE_LEGS = 6;
 // A table the game didn't place: tried again this many blocks off the bed, this many times
 // a day.
 export const TABLE_ASIDE = 2;
@@ -791,8 +794,17 @@ const settleStep = (obs, st, windingDown = false) => {
   }
   if (!st.settle && obs.home_spot) st.settle = obs.home_spot;
   const spot = st.settle;
-  if (!spot) return step("stop", {}, { why: "no open, level ground near for a home" });
   const pos = obs.pos ?? {};
+  if (!spot) {
+    // None in the pack's reach (trial 76, a forest: stopped with its bed made): by day a
+    // straight leg on to look again, a few a run. Its nights are the homeless holes.
+    if (!windingDown && (st.settle_legs ?? 0) < SETTLE_LEGS && pos.x !== undefined) {
+      const [dx, dz] = HEADINGS[(st.settle_legs ?? 0) % 4];
+      st.settle_legs = (st.settle_legs ?? 0) + 1;
+      return step("go_to", { x: pos.x + dx * SETTLE_LEG, z: pos.z + dz * SETTLE_LEG }, { homeless: true });
+    }
+    return step("stop", {}, { why: "no open, level ground near for a home" });
+  }
   const tag = { settle: true };
   const feet = Math.floor(pos.x) === spot.x && Math.floor(pos.z) === spot.z;
   // Standing in it, the pack won't place there: a step off first.
@@ -868,7 +880,8 @@ export const decide = (obs, st, windingDown = false) => {
     // sheep in the dark instead, and died four times. Dug in from dusk, before the night's
     // mobs are about: trial 52 waited out dusk, was chased off every hole it began after
     // dark, and died three times.
-    const holing = !hasBed && !windingDown && st.homeless_holes < HOLE_SPOTS;
+    const nowhere = hasBed && !st.settle && !obs.home_spot;
+    const holing = (!hasBed || nowhere) && !windingDown && st.homeless_holes < HOLE_SPOTS;
     if (night !== "day" && holing) {
       const pos = obs.pos ?? {};
       // Refused for want of a block to cover it (bare stone, a pack emptied by a death):

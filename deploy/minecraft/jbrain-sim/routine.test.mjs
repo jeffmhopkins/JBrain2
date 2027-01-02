@@ -780,8 +780,22 @@ test("with no home and a bed, it walks to the open ground found and puts the bed
   assert.deepEqual([ok.settle, ok.halt], [null, ""]);
   // Standing in the spot: a step off first.
   assert.deepEqual(r.decide(homeless({ pos: { x: 120.5, y: 65, z: 210.5 } }), state({ settle: spot })).args, { x: 124.5, y: 65, z: 210.5 });
-  // No open ground, or no bed: a stop with why.
-  assert.match(r.decide(homeless(), state()).why, /no open, level ground/);
+  // No open ground in reach (trial 76, a forest): by day legs on to look again, each a
+  // new heading, then a stop with why; by night the homeless holes.
+  const lost = state();
+  const legs = [];
+  for (let i = 0; i < r.SETTLE_LEGS; i++) {
+    const leg = r.decide(homeless(), lost);
+    assert.deepEqual([leg.verb, leg.homeless], ["go_to", true]);
+    legs.push([leg.args.x, leg.args.z]);
+  }
+  assert.deepEqual(legs.slice(0, 2), [[101.5 + r.SETTLE_LEG, 201.5], [101.5, 201.5 + r.SETTLE_LEG]]);
+  r.learn(r.step("go_to", {}, { homeless: true }), { status: "failed", why: "stuck" }, lost);
+  assert.equal(lost.fails, 0);
+  assert.match(r.decide(homeless(), lost).why, /no open, level ground/);
+  const dark = r.decide(homeless({ time: NIGHT }), state());
+  assert.deepEqual([dark.verb, dark.homeless], ["hole_up", true]);
+  assert.equal(r.decide(homeless({ time: NIGHT, home_spot: spot }), state()).verb, "go_to");
   assert.equal(r.decide(obs({ home: null }), state()).verb, "shear");
 });
 
@@ -980,7 +994,7 @@ test("no home and no bed from dusk: dug in till sunup, a few spots tried", () =>
   // All tried: on with the night's work, no hole again till the next dusk.
   assert.notEqual(r.decide(dark, st).verb, "hole_up");
   // A bed in the pack: put down at once, night or not.
-  assert.notEqual(r.decide(obs({ home: null, inv: { red_bed: 1 }, time: NIGHT }), state()).verb, "hole_up");
+  assert.notEqual(r.decide(obs({ home: null, inv: { red_bed: 1 }, time: NIGHT, home_spot: { x: 120, y: 65, z: 210 } }), state()).verb, "hole_up");
   // The next day clears it.
   r.decide(obs({ home: null, inv: {} }), st);
   assert.equal(r.decide(dark, st).verb, "hole_up");
