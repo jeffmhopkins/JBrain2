@@ -93,8 +93,9 @@ export const REST_MAX_TICKS = 2400;
 export const SHOT_HOLES = 3;
 // A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
 export const WALK_GAIN = 4;
-// A table the game didn't place: tried again this many blocks aside, this many times a day.
-export const TABLE_ASIDE = 3;
+// A table the game didn't place: tried again this many blocks off the bed, this many times
+// a day.
+export const TABLE_ASIDE = 2;
 export const TABLE_ASIDES = 2;
 // Mine sites skipped in a row for a walk there that failed, before such walks are faults.
 export const SITE_WALK_SKIPS = 4;
@@ -289,10 +290,12 @@ export const pickaxeStep = (obs, inv, st) => {
   if (sticks >= 2 && inv.crafting_table && !home.table) {
     // Set down once a day: one the home still doesn't count was put down out of its reach.
     if (st.wood_placed) return null;
-    if (st.table_aside && pos.x !== undefined) {
+    // Round the bed, still within home: from out of it the walk home would undo the step.
+    const bed = home.bed;
+    if (st.table_aside && Array.isArray(bed)) {
       st.table_aside = false;
       const [dx, dz] = HEADINGS[(st.table_fails ?? 0) % 4];
-      return step("go_to", { x: pos.x + dx * TABLE_ASIDE, z: pos.z + dz * TABLE_ASIDE }, tag);
+      return step("go_to", { x: bed[0] + 0.5 + dx * TABLE_ASIDE, y: bed[1], z: bed[2] + 0.5 + dz * TABLE_ASIDE }, tag);
     }
     return step("place", { block: "crafting_table", at: "ahead" }, tag);
   }
@@ -1460,6 +1463,7 @@ export const learn = (s, answer, st) => {
         st.wood_roams = 0;
       }
       st.wood_placed = false;
+      st.table_fails = 0;
       st.upgrade_tried = false;
       st.rest_done = false;
       st.rest_from = null;

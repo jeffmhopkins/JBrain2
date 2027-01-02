@@ -1564,7 +1564,7 @@ sleep in a bed at all.
     Trial 71 (seed 968365207) placed its bed within minutes, then set down a crafting
     table for a pickaxe beside it: three times the game took the table and placed none,
     and the run stopped. The cause didn't show again when tried by hand. A table the game
-    won't place is now tried again 3 blocks aside, twice a day, before it is a fault.
+    won't place is now tried again 2 blocks round its bed, twice a day, before it is a fault.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

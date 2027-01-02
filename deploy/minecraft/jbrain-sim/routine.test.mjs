@@ -354,7 +354,8 @@ test("mornings at home go to iron armor, from the chest's raw iron, before minin
 test("a pickaxe's table the game didn't place is tried again a step aside, a few a day", () => {
   // Its armor seen to: the pickaxe's own table.
   const st = state({ armor_done: true });
-  const kit = () => obs({ inv: { stick: 2, crafting_table: 1, oak_planks: 4 }, home: { bed: HOME.bed } });
+  let pos = { x: 101.5, y: 64, z: 201.5 };
+  const kit = () => obs({ inv: { stick: 2, crafting_table: 1, oak_planks: 4 }, home: { bed: HOME.bed }, pos });
   let s = r.decide(kit(), st);
   assert.deepEqual([s.verb, s.args, s.wood], ["place", { block: "crafting_table", at: "ahead" }, true]);
   assert.equal(r.TABLE_ASIDES, 2);
@@ -363,8 +364,10 @@ test("a pickaxe's table the game didn't place is tried again a step aside, a few
     assert.equal(st.fails, 0);
     const aside = r.decide(kit(), st);
     assert.equal(aside.verb, "go_to");
-    assert.equal(Math.hypot(aside.args.x - 101.5, aside.args.z - 201.5), r.TABLE_ASIDE);
+    // Round the bed, within home, so the next step is the place from there, no walk back.
+    assert.equal(Math.hypot(aside.args.x - 100.5, aside.args.z - 200.5), r.TABLE_ASIDE);
     r.learn(aside, { status: "done", outcome: "arrived" }, st);
+    pos = { x: aside.args.x, y: 64, z: aside.args.z };
     s = r.decide(kit(), st);
     assert.equal(s.verb, "place");
   }
