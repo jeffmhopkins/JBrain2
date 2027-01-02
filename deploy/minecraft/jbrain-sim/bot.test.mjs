@@ -2625,6 +2625,40 @@ test("a strip mine digs out gravel fallen into its way back, with what it holds"
   assert.match(final("m").outcome, /stuck on the way back/);
 });
 
+test("a mine's way back digs out a block over the head of a step up, for the jump", () => {
+  // A step up is a jump: it needs the block two over where the body stands open.
+  const jumpy = (p) => {
+    const move = p.moveToLocation.bind(p);
+    p.moveToLocation = (loc, o) => {
+      const at = { x: Math.floor(loc.x), y: Math.floor(loc.y), z: Math.floor(loc.z) };
+      const here = { x: Math.floor(p.location.x), y: Math.floor(p.location.y), z: Math.floor(p.location.z) };
+      const body = [at, { ...at, y: at.y + 1 }, ...(at.y > here.y ? [{ ...here, y: here.y + 2 }] : [])];
+      if (body.some((l) => sim.overworld.getBlock(l).typeId !== "minecraft:air")) return p.moves.push({ ...loc, ...o });
+      return move(loc, o);
+    };
+    return p;
+  };
+  const bot = jumpy(mine({ down: 3, length: 2 }));
+  const head = { x: 0, y: 63, z: -1 };
+  for (let i = 0; i < 120 && Math.floor(bot.location.x) < 1; i++) loops(1);
+  assert.equal(Math.floor(bot.location.x), 1);
+  sim.overworld.setBlockAt(head, "minecraft:dirt");
+  for (let i = 0; i < 300 && !final("m"); i++) loops(1);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+  assert.equal(sim.overworld.getBlock(head).typeId, "minecraft:air");
+  // Under gravel it is left: dug, the gravel would fall onto the bot.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  const under = jumpy(mine({ down: 3, length: 2 }));
+  for (let i = 0; i < 120 && Math.floor(under.location.x) < 1; i++) loops(1);
+  sim.overworld.setBlockAt(head, "minecraft:dirt");
+  sim.overworld.setBlockAt({ ...head, y: head.y + 1 }, "minecraft:gravel");
+  for (let i = 0; i < 300 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /stuck on the way back/);
+  assert.equal(sim.overworld.getBlock(head).typeId, "minecraft:dirt");
+});
+
 test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {
   sim.overworld.solidGround = true;
   const bot = mine({ down: 3, length: 2 });
