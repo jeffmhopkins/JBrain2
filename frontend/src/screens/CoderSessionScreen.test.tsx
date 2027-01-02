@@ -906,5 +906,11 @@ describe("CoderSessionScreen", () => {
     expect(frame.closest(".coder-split-full")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the chat" }));
     expect(chat).toBeVisible();
+    // Leaving the tab gives the chat back even while expanded.
+    fireEvent.click(screen.getByRole("button", { name: "Full height" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Preview/ }));
+    await screen.findByTitle("Session preview");
+    expect(chat).toBeVisible();
   });
 });

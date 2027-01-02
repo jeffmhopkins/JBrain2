@@ -1211,7 +1211,22 @@ the share renderer for the new events; starting a
   - **`Content-Encoding` passes back** with the raw body: a dev server that ignores `identity`
     still renders, and only the browser ever inflates it. `Range` is forwarded for media.
   - **The ports offered** are the ones something answers on now (a HEAD to each of
-    5173-5199 through the gateway, where 502 is nothing listening).
+    5173-5199 through the gateway; its and the relay's own refusals, 400/401/403/429/502,
+    count as nothing serving).
+  - **At most six gateway connections per session** for the preview, probes and page loads
+    alike, each held until its answer is sent: the gateway closes a core connection past its
+    16 with no answer, and the relay, terminal and desktop sockets hold some of those. A
+    streamed answer is also cut once the preview is off or after 120 s.
+  - **The frame is told** when it cannot have the page: a framed load that arrives without
+    the cookie just after the sign-in says the browser refused it, and one on a preview that
+    is off says so, in fixed words with no script. Anything else is a bare 404.
+  - **`Cross-Origin-Resource-Policy: same-origin`** on every answer, so no other page (a
+    same-site one included) can load a preview file as a subresource.
+  - **No entry in the Caddyfile's internal 404:** the app sites send only `/api/*` and `/s/*`
+    to the api, so `/__coder_preview/` never reaches it from there; the route also requires
+    the ingress name only the wildcard site stamps. Turning the preview **off** sends no
+    `Clear-Site-Data` (that request goes to the owner's origin); the off host is never used
+    again.
   - **Not built yet:** the preview's live-reload WebSockets (the plan's 4 MiB `max_size`,
     bounded queue, 8 per session, the gateway's frame cap and byte rate). A Vite page renders
     and Reload refreshes it; its hot reload logs that its socket failed. The gateway and relay
@@ -1727,7 +1742,9 @@ go to the engines SearXNG asks, as jerv's do. With Preview on, sandbox-written J
 in the owner's browser on the home network. The CSP stops its fetches, images and form
 posts, but not a navigation it triggers (CSP does not cover `location` changes), so it can
 still send data out in a URL it navigates to, or make a GET navigation to a device on the
-home network. Because the preview shares the app's registrable domain and keeps
+home network. CSP does not govern WebRTC or DNS prefetch either, so the page can reach an
+outside STUN or TURN server (which also learns the owner's public address) or leak data in a
+looked-up name, even in network mode Off. Because the preview shares the app's registrable domain and keeps
 `allow-same-origin` (Vite's modules and HMR need it), its script can also write cookies on
 the parent domain, so a hostile preview can log the owner out by flooding the cookie jar
 or break the domain in that browser with oversized cookies until site data is cleared;

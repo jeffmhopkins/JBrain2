@@ -7,6 +7,7 @@ Fakes for the gateway and auth."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from types import SimpleNamespace
@@ -559,3 +560,126 @@ def test_without_coder_the_routes_say_so(monkeypatch: pytest.MonkeyPatch) -> Non
         f"/api/coder/sessions/{SID}/preview", json={"port": 5173}, headers={"origin": PWA}
     )
     assert resp.status_code == 503
+
+
+# --- after review --------------------------------------------------------------------------
+
+
+def test_the_session_holds_at_most_its_share_of_gateway_connections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The gateway closes a core connection past its cap with no answer, so the probe's 27
+    # ports wait their turn, and every slot comes back.
+    rig = Rig(monkeypatch)
+    live = [0, 0]
+
+    class Slow(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            live[0] += 1
+            live[1] = max(live[1], live[0])
+            await asyncio.sleep(0.01)
+            live[0] -= 1
+            return httpx.Response(502)
+
+    rig.app.state.coder_deps = replace(
+        rig.app.state.coder_deps,
+        gateway_client=lambda **kw: httpx.AsyncClient(transport=Slow(), **kw),
+    )
+    assert rig.client.get(f"/api/coder/sessions/{SID}/preview").json()["listening"] == []
+    assert live[1] == preview.CONNS_PER_SESSION
+    gate = preview.previews_of(rig.app).gate(SID)
+    assert gate._value == preview.CONNS_PER_SESSION
+
+
+def test_page_loads_give_their_slot_back_however_they_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    gate = preview.previews_of(rig.app).gate(SID)
+    for _ in range(preview.CONNS_PER_SESSION + 2):
+        assert rig.fetch(host, cookie).status_code == 200
+    rig.gateway.handler = lambda request: (_ for _ in ()).throw(httpx.ConnectError("x"))  # type: ignore[method-assign]
+    assert rig.fetch(host, cookie).status_code == 502
+    assert gate._value == preview.CONNS_PER_SESSION
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+def test_the_gateways_own_refusals_are_not_serving(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.gateway.handler = lambda request: httpx.Response(status)  # type: ignore[method-assign]
+    assert rig.client.get(f"/api/coder/sessions/{SID}/preview").json()["listening"] == []
+
+
+def test_a_range_answer_keeps_its_range_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    rig.gateway.reply = httpx.Response(
+        206,
+        headers={"content-range": "bytes 0-1/100", "accept-ranges": "bytes"},
+        content=b"ab",
+    )
+    resp = rig.fetch(host, cookie, "/clip.mp4", headers={"range": "bytes=0-1"})
+    assert resp.status_code == 206 and resp.headers["content-range"] == "bytes 0-1/100"
+    assert resp.headers["accept-ranges"] == "bytes"
+    assert resp.headers["cross-origin-resource-policy"] == "same-origin"
+    assert rig.gateway.seen[-1].headers["range"] == "bytes=0-1"
+
+
+def test_a_head_does_not_spend_the_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    url = urlsplit(rig.turn_on()["enter_url"])
+    target = f"{url.path}?{url.query}"
+    assert rig.host_get(url.netloc, target, IFRAME, method="HEAD").status_code == 404
+    assert rig.host_get(url.netloc, target, IFRAME).status_code == 303
+
+
+def test_the_frame_is_told_when_the_preview_is_off_or_its_cookie_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    host, _ = rig.signed()
+    # Signed in, but the load after the redirect came without the cookie.
+    resp = rig.host_get(host, "/", IFRAME)
+    assert resp.status_code == 404 and "refused the preview's sign-in cookie" in resp.text
+    assert resp.headers["content-security-policy"].startswith("default-src 'none'")
+    assert resp.headers["cache-control"] == "private, no-store"
+    # A script's load without it stays a bare 404.
+    assert rig.host_get(host, "/", SCRIPT).text == "not found"
+    rig.client.delete(f"/api/coder/sessions/{SID}/preview")
+    resp = rig.host_get(host, "/", IFRAME)
+    assert resp.status_code == 404 and "This preview is off" in resp.text
+    assert rig.host_get(host, "/", SCRIPT).text == "not found"
+
+
+def test_a_failed_re_check_tells_the_frame_it_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    monkeypatch.setattr(preview.time, "monotonic", lambda: now[0])
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    rig.signed_in = None
+    now[0] += preview.RECHECK_S
+    resp = rig.fetch(host, cookie, headers=IFRAME)
+    assert resp.status_code == 404 and "This preview is off" in resp.text
+
+
+def test_a_trickled_body_stops_once_the_preview_is_off_or_too_long(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    previews = preview.previews_of(rig.app)
+
+    class Trickle(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"one"
+            previews.turn_off(SID)
+            yield b"two"
+
+    rig.gateway.handler = lambda request: httpx.Response(200, stream=Trickle())  # type: ignore[method-assign]
+    assert rig.fetch(host, cookie).content == b"one"
+
+    host, cookie = rig.signed()
+    monkeypatch.setattr(preview, "STREAM_S", 0.0)
+    rig.gateway.reply = httpx.Response(200, content=b"late")
+    assert rig.fetch(host, cookie).content == b""

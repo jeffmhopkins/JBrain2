@@ -90,6 +90,26 @@ describe("PreviewPane", () => {
     expect(await screen.findByText("the session is not running")).toBeInTheDocument();
   });
 
+  it("keeps the frame and says why when turning off fails", async () => {
+    vi.spyOn(api, "coderPreview").mockResolvedValue(state({ on: true, port: 5173 }));
+    const turnOn = vi.spyOn(api, "coderPreviewOn").mockResolvedValue(on());
+    vi.spyOn(api, "coderPreviewOff").mockRejectedValue(new ApiError(502, "the box did not answer"));
+    render(<PreviewPane sid={SID} full={false} onFull={vi.fn()} />);
+    await waitFor(frameOf);
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText("the box did not answer")).toBeInTheDocument();
+    expect(frameOf()).toBeInTheDocument();
+    expect(turnOn).toHaveBeenCalledTimes(1);
+  });
+
+  it("never leaves full height on without a frame to undo it", async () => {
+    vi.spyOn(api, "coderPreview").mockResolvedValue(state());
+    const onFull = vi.fn();
+    render(<PreviewPane sid={SID} full={true} onFull={onFull} />);
+    await screen.findByText("Preview is off");
+    expect(onFull).toHaveBeenCalledWith(false);
+  });
+
   it("toggles full height", async () => {
     vi.spyOn(api, "coderPreview").mockResolvedValue(state({ on: true, port: 5173 }));
     vi.spyOn(api, "coderPreviewOn").mockResolvedValue(on());

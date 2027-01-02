@@ -66,6 +66,16 @@ RECHECK_S: Final = 30.0
 BODY_CAP: Final = 1024 * 1024
 RESPONSE_CAP: Final = 32 * 1024 * 1024
 INGRESS: Final = "coder-preview"
+# Gateway connections one session's preview may hold at once. The gateway closes a core
+# connection past its cap (16) with no answer, and the relay, terminal and desktop sockets
+# hold some of those for as long as they are open, so a page's parallel module loads wait
+# here instead of starving them. A response holds its slot until it is sent.
+CONNS_PER_SESSION: Final = 6
+# A response longer than this is cut: the liveness checks run per request, so a dev server
+# that trickles a body must not keep one flowing after the preview is off.
+STREAM_S: Final = 120.0
+# The gateway's and relay's own refusals on a probe: nothing to call "serving".
+_NOT_SERVING: Final = frozenset({400, 401, 403, 429, 502})
 _PROBE_TIMEOUT: Final = httpx.Timeout(3.0, connect=2.0)
 _TIMEOUT: Final = httpx.Timeout(35.0, connect=5.0)
 _SLUG_RE = re.compile(r"[0-9a-f]{16}")
@@ -92,12 +102,23 @@ _FORWARD: Final = frozenset(
 # body is relayed raw: a dev server that ignores `identity` still renders, and it is the
 # browser, never the api, that inflates it. Set-Cookie, Clear-Site-Data, Report-To, NEL,
 # Alt-Svc and any CSP of the sandbox's own are dropped by not being here.
-_PASS_BACK: Final = frozenset({"content-type", "content-length", "content-encoding", "vary"})
+_PASS_BACK: Final = frozenset(
+    {
+        "content-type",
+        "content-length",
+        "content-encoding",
+        "vary",
+        "content-range",
+        "accept-ranges",
+    }
+)
 _NO_STORE: Final = {
     "Cache-Control": "private, no-store",
     "CDN-Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
+    # No other page, same-site ones included, may pull a preview file in as a subresource.
+    "Cross-Origin-Resource-Policy": "same-origin",
 }
 # The ASGI server already decoded the path once; a `%2f`/`%5c` still present was
 # double-encoded, and a dev server may decode it into a separator never seen here.
@@ -133,6 +154,14 @@ class Previews:
 
     def __init__(self) -> None:
         self.by_sid: dict[str, Preview] = {}
+        self._gates: dict[str, asyncio.Semaphore] = {}
+
+    def gate(self, sid: str) -> asyncio.Semaphore:
+        """The session's share of gateway connections, for probes and page loads alike."""
+        return self._gates.setdefault(sid, asyncio.Semaphore(CONNS_PER_SESSION))
+
+    def current(self, preview: Preview) -> bool:
+        return self.by_sid.get(preview.sid) is preview
 
     def turn_on(
         self,
@@ -250,6 +279,32 @@ def _not_found() -> Response:
     return Response("not found", status_code=404, headers=_NO_STORE)
 
 
+_NOTICES: Final = {
+    "off": "This preview is off. Turn it on again from the bar above.",
+    "refused": (
+        "This browser refused the preview's sign-in cookie, so the page can't be shown here."
+    ),
+}
+
+
+def _notice(kind: str) -> Response:
+    """What the frame shows in place of the page when it cannot have one (the plan's "the
+    Preview tab says so"): fixed words, no script, nothing from the sandbox."""
+    page = (
+        '<!doctype html><meta charset="utf-8"><body style="font:14px system-ui;'
+        f'color:#555;margin:24px">{_NOTICES[kind]}</body>'
+    )
+    headers = {
+        **_NO_STORE,
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    }
+    return Response(page, status_code=404, media_type="text/html", headers=headers)
+
+
+def _framed_page(request: Request) -> bool:
+    return request.headers.get("sec-fetch-dest", "").strip().lower() == "iframe"
+
+
 def _deps(app: Any) -> CoderDeps | None:
     deps = getattr(app.state, "coder_deps", None)
     return deps if isinstance(deps, CoderDeps) else None
@@ -275,19 +330,22 @@ async def _running_row(deps: CoderDeps, owner_id: str, sid: str) -> Any:
     return row
 
 
-async def _listening(deps: CoderDeps, row: Any) -> list[int]:
+async def _listening(deps: CoderDeps, previews: Previews, row: Any) -> list[int]:
     """The preview ports something answers on: a HEAD to each through the gateway, where a
     502 is the relay finding nothing listening."""
     base = gateway_base(row.gateway_ip)
     secret = deps.relay_key.secret(row.sid, row.relay_generation)
     headers = {RELAY_HEADER: secret, "Accept-Encoding": "identity"}
 
+    gate = previews.gate(row.sid)
+
     async def probe(client: httpx.AsyncClient, port: int) -> int | None:
-        try:
-            resp = await client.head(f"{base}/preview/{port}/", headers=headers)
-        except httpx.HTTPError:
-            return None
-        return port if resp.status_code != 502 else None
+        async with gate:
+            try:
+                resp = await client.head(f"{base}/preview/{port}/", headers=headers)
+            except httpx.HTTPError:
+                return None
+        return None if resp.status_code in _NOT_SERVING else port
 
     async with deps.gateway_client(timeout=_PROBE_TIMEOUT) as client:
         found = await asyncio.gather(*(probe(client, port) for port in PORTS))
@@ -310,7 +368,7 @@ async def preview_state(request: Request, owner: OwnerDep, sid: str) -> dict[str
     return {
         **_state(preview),
         "available": bool(base_host(settings)),
-        "listening": await _listening(deps, row),
+        "listening": await _listening(deps, previews_of(request.app), row),
     }
 
 
@@ -405,8 +463,11 @@ async def _still_owners(app: Any, preview: Preview) -> bool:
 
 
 def _enter(request: Request, preview: Preview, host: str) -> Response:
+    # The method first: a HEAD or a prefetch must not spend the frame's one sign-in.
+    if request.method != "GET":
+        return _not_found()
     cookie = previews_of(request.app).enter(preview, request.query_params.get("t", ""))
-    if request.method != "GET" or cookie is None:
+    if cookie is None:
         return _not_found()
     headers = {
         **_NO_STORE,
@@ -471,13 +532,18 @@ async def serve(request: Request, slug: str, path: str = "") -> Response:
         return _not_found()
     preview = previews_of(request.app).by_slug(slug)
     host = preview_host(slug, base)
-    if preview is None or request.headers.get("host", "").lower() != host:
+    if request.headers.get("host", "").lower() != host:
         return _not_found()
     if "service-worker" in request.headers or not _frame_only(request):
         return _not_found()
+    if preview is None:
+        return _notice("off") if _framed_page(request) else _not_found()
     if path == ENTER_PATH:
         return _enter(request, preview, host)
     cookie = request.cookies.get(COOKIE, "")
+    if not cookie and preview.cookie_digest is not None and _framed_page(request):
+        # Signed in a moment ago, yet the frame's load after the redirect carries no cookie.
+        return _notice("refused")
     if (
         preview.cookie_digest is None
         or not cookie
@@ -485,7 +551,7 @@ async def serve(request: Request, slug: str, path: str = "") -> Response:
     ):
         return _not_found()
     if not await _still_owners(request.app, preview):
-        return _not_found()
+        return _notice("off") if _framed_page(request) else _not_found()
     if not path_is_contained(path):
         return _not_found()
     body = await _body(request)
@@ -518,6 +584,9 @@ async def _forward(
     query = request.url.query
     if query:
         target += f"?{query}"
+    previews = previews_of(request.app)
+    gate = previews.gate(preview.sid)
+    await gate.acquire()
     client = deps.gateway_client(timeout=_TIMEOUT)
     try:
         upstream = await client.send(
@@ -528,16 +597,20 @@ async def _forward(
     # answer with one it refuses (InvalidURL): that is the dev server failing, not the api.
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         await client.aclose()
+        gate.release()
         log.warning("coder.preview_failed", sid=preview.sid, error=type(exc).__name__)
         return Response("the preview did not answer", status_code=502, headers=_NO_STORE)
 
     async def relay() -> AsyncIterator[bytes]:
         sent = 0
+        deadline = time.monotonic() + STREAM_S
         try:
             async for chunk in upstream.aiter_raw():
                 sent += len(chunk)
                 if sent > RESPONSE_CAP:
                     log.warning("coder.preview_over_cap", sid=preview.sid)
+                    return
+                if not previews.current(preview) or time.monotonic() >= deadline:
                     return
                 yield chunk
         except httpx.HTTPError:
@@ -546,8 +619,30 @@ async def _forward(
             await upstream.aclose()
             await client.aclose()
 
-    return StreamingResponse(
+    async def done() -> None:
+        await upstream.aclose()
+        await client.aclose()
+        gate.release()
+
+    return _Relayed(
         relay(),
+        done,
         status_code=upstream.status_code,
         headers=_response_headers(upstream, host, preview),
     )
+
+
+class _Relayed(StreamingResponse):
+    """A streamed preview answer that gives its gateway slot back however it ends: sent,
+    cut off, or the browser gone before the body began (when the body's own `finally`
+    never runs)."""
+
+    def __init__(self, body: AsyncIterator[bytes], done: Any, **kw: Any) -> None:
+        super().__init__(body, **kw)
+        self._done = done
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._done()

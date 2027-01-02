@@ -70,18 +70,24 @@ export function PreviewPane({
     void read();
   }, [sid]);
 
+  // Full height needs the frame's bar to undo it, so it never outlives the frame.
+  useEffect(() => {
+    if (frame === null) onFull(false);
+  }, [frame, onFull]);
+
   async function turnOff() {
     setBusy(true);
     try {
       await api.coderPreviewOff(sid);
     } catch (err) {
+      // Still on at the api: keep the frame and say why, rather than re-read and reopen it.
       setNote(detailOf(err));
+      return;
     } finally {
       setBusy(false);
-      setFrame(null);
-      onFull(false);
-      void read();
     }
+    setFrame(null);
+    void read();
   }
 
   if (frame !== null) {

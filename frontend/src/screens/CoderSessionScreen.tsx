@@ -135,6 +135,11 @@ export function CoderSessionScreen({
   const running = row.state === "running";
   // The preview's expand button gives the page the whole stage, the chat set aside.
   const [previewFull, setPreviewFull] = useState(false);
+  // Its toggle lives in the preview's own bar, so leaving the tab (or the session stopping)
+  // gives the chat back.
+  useEffect(() => {
+    if (tab !== "preview" || !running) setPreviewFull(false);
+  }, [tab, running]);
   const split = running && tab !== "chat";
   const full = split && tab === "preview" && previewFull;
   const chatShown = tab === "chat" || (split && !full);
