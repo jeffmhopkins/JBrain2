@@ -99,13 +99,35 @@ class Schedule:
         if self.freq == HOURS:
             step = "every hour" if self.every == 1 else f"every {self.every} hours"
             return f"{step} from {_clock(self.times[0])}{end}"
-        when = " and ".join(_clock(t) for t in self.times)
+        if self.freq == "daily" and (step := _even_step(self.times)):
+            # Three or four times a day spread evenly read as the spacing they are (the owner's
+            # card once spelled out four times where jerv had said "every 6 hours").
+            return f"every {step} hours from {_clock(self.times[0])}{end}"
+        when = _listed([_clock(t) for t in self.times])
         if self.freq == "daily":
             return f"every day at {when}{end}"
         if self.freq == "weekdays":
             return f"weekdays at {when}{end}"
         names = ", ".join(_DAY_NAMES[d].capitalize() for d in self.days)
         return f"{names} at {when}{end}"
+
+
+def _listed(items: list[str]) -> str:
+    """ "7:00 AM", "7:00 AM and 5:30 PM", "7:00 AM, 12:00 PM and 5:30 PM"."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _even_step(times: tuple[str, ...]) -> int:
+    """The hours between a day's times when there are 3 or more, evenly spread around the
+    clock; 0 otherwise."""
+    if len(times) < 3:
+        return 0
+    minutes = [int(t[:2]) * 60 + int(t[3:]) for t in times]
+    gap = 24 * 60 // len(minutes)
+    if gap % 60 or 24 * 60 % len(minutes):
+        return 0
+    steps = [(b - a) % (24 * 60) for a, b in zip(minutes, minutes[1:] + minutes[:1], strict=True)]
+    return gap // 60 if all(s == gap for s in steps) else 0
 
 
 def _day_words(iso: str) -> str:

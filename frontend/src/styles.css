@@ -43127,29 +43127,6 @@ button.lyc-pill {
   border-radius: var(--r-input);
   color: var(--text);
 }
-.wg-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
-}
-.wg-btn {
-  flex: 1;
-  min-height: 44px;
-  border-radius: var(--r-input);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 500;
-}
-.wg-btn.go {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-}
-.wg-btn.ask {
-  background: var(--violet-tint);
-  color: var(--violet-text);
-}
 .wg-fine {
   margin: 0 0 8px;
   color: var(--text-2);
