@@ -826,7 +826,7 @@ const mineTask = (b, tick, kind, planOf) => {
         }
         // Nothing in the way, and still no step up: back off the step it stands on and on
         // again, for a fresh run at it (trial 63: stuck on a clear stair a walk then climbed).
-        if (s.backs < R.WAY_BACKS) {
+        if (!block && s.backs < R.WAY_BACKS) {
           s.backs += 1;
           s.j = Math.max(0, s.j - 2);
           s.moveAt = tick;
