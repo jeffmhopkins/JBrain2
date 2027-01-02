@@ -35,9 +35,18 @@ MAX_QUERIES: Final = 3
 QUERY_CHARS: Final = 120
 BRIEF_CHARS: Final = 400
 MAX_FIELDS: Final = 12
-MAX_ROWS: Final = 10
+MAX_ROWS: Final = 25
 STRING_MAX: Final = 300
 DEFAULT_STRING_MAX: Final = 120
+# A `text` field is a write-up (a summary, an outlook) where a `string` is a label: 300 characters
+# held nothing the owner would read as one (owner, 2027-01-02).
+TEXT_MAX: Final = 4_000
+DEFAULT_TEXT_MAX: Final = 2_000
+MAX_TEXT_FIELDS: Final = 2
+# Every write-up of a fill together, rows times their `max`: what one fill call can write as JSON
+# within its output budget (widgethelper.FILL_TEXT_MAX_TOKENS), so a block past it is refused at
+# the save rather than cut mid-JSON on every run.
+TEXT_BUDGET: Final = 24_000
 MAX_ENUM: Final = 12
 ENUM_CHARS: Final = 40
 NOTE_CHARS: Final = 300
@@ -52,7 +61,7 @@ WALL_SECONDS: Final = 360
 # The owner's Update now, at most this often per widget.
 UPDATE_EVERY: Final = timedelta(minutes=15)
 FILL_REASONING_CHARS: Final = 8_000
-TYPES: Final = ("string", "number", "integer", "boolean", "enum")
+TYPES: Final = ("string", "text", "number", "integer", "boolean", "enum")
 
 _KEY_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _NAME_RE: Final = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}\.json")
@@ -78,7 +87,7 @@ class Field:
 
     def stored(self) -> dict[str, Any]:
         out: dict[str, Any] = {"key": self.key, "type": self.type}
-        if self.type == "string":
+        if self.type in ("string", "text"):
             out["max"] = self.max
         if self.type == "enum":
             out["values"] = list(self.values)
@@ -143,6 +152,11 @@ def _field(raw: object) -> Field:
         if isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= STRING_MAX:
             raise ResearchError(f"field {key}'s max is 1 to {STRING_MAX} characters.")
         return Field(key, kind, max=cap)
+    if kind == "text":
+        cap = raw.get("max", DEFAULT_TEXT_MAX)
+        if isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= TEXT_MAX:
+            raise ResearchError(f"field {key}'s max is 1 to {TEXT_MAX} characters.")
+        return Field(key, kind, max=cap)
     if kind == "enum":
         given = raw.get("values")
         values = tuple(dict.fromkeys(_line(v, ENUM_CHARS) for v in given or () if _line(v, 1)))
@@ -198,9 +212,17 @@ def parse(raw: object, *, domain: str) -> Research:
     fields = tuple(_field(f) for f in raw_fields)
     if len({f.key for f in fields}) != len(fields):
         raise ResearchError("each field key is named once.")
+    if sum(f.type == "text" for f in fields) > MAX_TEXT_FIELDS:
+        raise ResearchError(f"research takes at most {MAX_TEXT_FIELDS} text fields.")
     rows = raw.get("rows", 5)
     if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= MAX_ROWS:
         raise ResearchError(f"research rows is 1 to {MAX_ROWS}.")
+    written = rows * sum(f.max for f in fields if f.type == "text")
+    if written > TEXT_BUDGET:
+        raise ResearchError(
+            f"research's write-ups come to {written:,} characters (rows times each text field's"
+            f" max); keep it to {TEXT_BUDGET:,}, with fewer rows or a smaller max."
+        )
     age = raw.get("max_age_h", DEFAULT_AGE_H)
     if isinstance(age, bool) or not isinstance(age, int) or not 1 <= age <= MAX_AGE_H:
         raise ResearchError(f"research max_age_h is 1 to {MAX_AGE_H} hours.")
@@ -236,6 +258,8 @@ def fill_schema(research: Research) -> dict[str, Any]:
     for f in research.fields:
         if f.type == "enum":
             props[f.key] = {"enum": [*f.values, None]}
+        elif f.type == "text":
+            props[f.key] = {"type": ["string", "null"]}
         else:
             props[f.key] = {"type": [f.type, "null"]}
     props["src"] = {"type": "integer"}
@@ -304,6 +328,17 @@ def _sitey(word: str) -> bool:
 _PARTS: Final = re.compile(r"[:=,;()\[\]<>\"'*!?]+")
 
 
+def clean_text(text: object, limit: int) -> str:
+    """A write-up as the card may draw it: `clean` line by line, so its paragraphs survive; the
+    cut counts the line breaks it keeps."""
+    lines = [clean(line, limit) for line in str(text).replace("\r\n", "\n").split("\n")]
+    cut = "\n".join(line for line in lines if line)[:limit]
+    # Checked again after the cut, as `clean` does: a word cut short could read as a site.
+    return "\n".join(
+        " ".join(w for w in line.split() if not _sitey(w)) for line in cut.split("\n")
+    ).strip()
+
+
 def clean(text: object, limit: int) -> str:
     """A model's string as the card may draw it: NFKC (full-width letters and dots folded), with
     control and format (bidi, zero-width) characters gone, and every word that names a site, a
@@ -321,10 +356,10 @@ def clean(text: object, limit: int) -> str:
 def _value(f: Field, raw: object, row: int) -> object:
     if raw is None:
         return None
-    if f.type == "string":
+    if f.type in ("string", "text"):
         if not isinstance(raw, str):
             raise FillError(f"row {row}'s {f.key} is a string or null.")
-        return clean(raw, f.max) or None
+        return (clean_text if f.type == "text" else clean)(raw, f.max) or None
     if f.type == "boolean":
         if not isinstance(raw, bool):
             raise FillError(f"row {row}'s {f.key} is true, false or null.")
@@ -386,6 +421,8 @@ def shape_words(research: Research) -> str:
     for f in research.fields:
         if f.type == "string":
             parts.append(f"{f.key}: text, {f.max} characters at most")
+        elif f.type == "text":
+            parts.append(f"{f.key}: a write-up in full sentences, {f.max} characters at most")
         elif f.type == "enum":
             parts.append(f"{f.key}: one of {', '.join(f.values)}")
         else:

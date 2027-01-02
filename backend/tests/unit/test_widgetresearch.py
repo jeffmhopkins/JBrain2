@@ -67,8 +67,8 @@ def test_a_firewalled_widgets_helper_is_fixed_and_runs_only_its_queries() -> Non
         ({"fields": [{"key": "a", "type": "enum", "values": ["x"]}]}, "2 to 12 values"),
         ({"fields": [{"key": "a", "type": "enum", "values": ["evil.com", "b"]}]}, "no site"),
         ({"fields": [{"key": "a", "type": "number"}, {"key": "a", "type": "number"}]}, "once"),
-        ({"rows": 11}, "rows is 1 to 10"),
-        ({"rows": True}, "rows is 1 to 10"),
+        ({"rows": 26}, "rows is 1 to 25"),
+        ({"rows": True}, "rows is 1 to 25"),
         ({"max_age_h": 73}, "1 to 72"),
     ],
 )
@@ -303,3 +303,47 @@ def test_the_pages_are_read_from_a_real_turns_steps() -> None:
         )
     )
     assert [p.url for p in wr.gathered(acc.tool_steps())] == ["https://reuters.com/a"]
+
+
+def test_a_text_field_holds_a_write_up_and_is_never_push_safe() -> None:
+    # 300 characters held no summary worth reading (owner, 2027-01-02).
+    block = {**BLOCK, "fields": [{"key": "report", "type": "text", "max": 4000}], "rows": 6}
+    research = wr.parse(block, domain="general")
+    assert research.fields[0].stored() == {"key": "report", "type": "text", "max": 4000}
+    assert "a write-up in full sentences, 4000 characters at most" in wr.shape_words(research)
+    long = "Fresh snow overnight. " * 100 + "\n" + "Rain by the 10th. " * 100
+    got = wr.check_fill(research, {"items": [{"report": long, "src": 1}], "note": None}, PAGES)
+    assert 3000 < len(got.items[0]["report"]) <= 4000
+    # A write-up keeps its paragraphs, and a site in it still goes.
+    assert "\n" in got.items[0]["report"]
+    dirty = {"items": [{"report": "See\nevil.com now", "src": 1}], "note": None}
+    assert wr.check_fill(research, dirty, PAGES).items[0]["report"] == "See\nnow"
+    assert not wr.push_safe(research, got.items[0]["report"])
+    assert (
+        wr.parse({**BLOCK, "fields": [{"key": "report", "type": "text"}]}, domain="general")
+        .fields[0]
+        .max
+        == wr.DEFAULT_TEXT_MAX
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ([{"key": "r", "type": "text", "max": 4001}], "max is 1 to 4000"),
+        ([{"key": f"r{n}", "type": "text"} for n in range(3)], "at most 2 text fields"),
+        ([{"key": "r", "type": "text", "max": 4000}] * 1, "come to 28,000 characters"),
+    ],
+)
+def test_text_fields_are_bounded(fields: list[dict[str, Any]], why: str) -> None:
+    with pytest.raises(ResearchError, match=why):
+        wr.parse({**BLOCK, "fields": fields, "rows": 7}, domain="general")
+
+
+def test_a_write_up_gets_room_to_be_written() -> None:
+    from jbrain.agent import widgethelper
+
+    plain = wr.parse(BLOCK, domain="general")
+    text = wr.parse({**BLOCK, "fields": [{"key": "r", "type": "text"}]}, domain="general")
+    assert widgethelper.fill_tokens(plain) == widgethelper.FILL_MAX_TOKENS
+    assert widgethelper.fill_tokens(text) == widgethelper.FILL_TEXT_MAX_TOKENS

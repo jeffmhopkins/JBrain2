@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 19
+version: 20
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -163,8 +163,9 @@ params:
         it on its schedule and hands the code a small typed file. {"name": "outlook.json",
         "brief": what to find (400 characters at most), "queries": up to 3 starting searches,
         "fields": [{"key": "headline", "type": "string", "max": 100}, {"key": "stance", "type":
-        "enum", "values": ["up", "down", "mixed"]}] (string, number, integer, boolean or enum;
-        12 at most), "rows": 1 to 10, "max_age_h": 1 to 72, "mode": "agent" or "fixed"}.
+        "enum", "values": ["up", "down", "mixed"]}] (string, text, number, integer, boolean or
+        enum; 12 at most; a string is a label of up to 300 characters, a text a write-up of up
+        to 4,000, two at most, rows times their max 24,000 at most), "rows": 1 to 25, "max_age_h": 1 to 72, "mode": "agent" or "fixed"}.
         Saving again without research keeps it. Asked like a new source. Chats with internet
         only; the brief and queries name no site. A health, finance or location widget's is
         always "fixed" (the default there): the box runs only its 1 to 3 queries, word for
@@ -219,7 +220,15 @@ fails or is over 2 MB stops the run, and the result says why. Test the logic wit
 first if it is long. A chat holds at most 5 widgets. The 20 kB cap is for code: data the card
 needs goes in `files` (this chat's own files) or the pad.
 
-**Find the feed, not the page.** A widget reads JSON or CSV. Before saving, find the data
+**A picture can be a source.** A webcam's latest still, a radar frame or a chart image that
+its site redraws: give its address as a source (e.g. `cam.jpg`) and every run, Refresh and
+schedule fetches the newest one, with no helper and no staged file. The code gets its bytes;
+inline them as `<img src="data:image/jpeg;base64,...">` (`base64.b64encode(open(
+'artifacts/cam.jpg','rb').read())`), reading its type from `artifacts/meta.json`'s sources'
+`content_type`, since the card is drawn offline. Pick the site's small size: the card's HTML is
+capped at 1 MB. A helper never brings a picture: it fills words and numbers only.
+
+**Find the feed, not the page.** A widget reads JSON or CSV, or a picture as above. Before saving, find the data
 endpoint behind what the owner wants: web_search for the site's API or a free JSON feed for it
 (a quote, a forecast, a gauge), then web_fetch that address to see its body as the widget will.
 Never regex-scrape a web page's HTML or its CSS class names: page markup changes without
@@ -275,7 +284,9 @@ code reads `artifacts/<name>` as {"items": [...each row's fields and its source 
 max_age_h, or none yet), `research_missing` and `research_stopped` (a library copy whose
 widget is gone): draw the rows when there, and say they are
 stale or missing when not. Give the widget a schedule, or it never researches; the owner can
-also tap Update now. Keep live numbers in sources: research is for words and judgments. In a
+also tap Update now. Keep live numbers in sources: research is for words and judgments. A summary, an
+outlook or a trip report is a `text` field (`max` up to 4,000 characters, default 2,000), not a
+string. In a
 health, finance or location chat the helper is `fixed`: no model searches; the box news-searches
 each query word for word and reads the top pages, so the queries are the only words that leave
 the box and must hold nothing private. An everyday widget may ask for `fixed` too. A box

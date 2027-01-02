@@ -1701,6 +1701,21 @@ def _textual(content_type: str) -> bool:
     return not ct or ct.startswith("text/") or any(k in ct for k in ("json", "xml", "csv"))
 
 
+def image_type(body: bytes) -> str | None:
+    """The picture a body is, told by its first bytes rather than the server's header, or None.
+    A picture source is how a card shows a webcam's newest still on every run: the code gets
+    its bytes and inlines them, since the render is offline (owner, 2027-01-02)."""
+    if body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if body.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if body.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if body[:4] == b"RIFF" and body[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 @dataclass(frozen=True)
 class Fetched:
     source: Source
@@ -1712,9 +1727,9 @@ async def fetch_sources(
     fetcher: Fetches, widget: Widget, now: datetime, values: dict[str, Any] | None = None
 ) -> list[Fetched]:
     """Every source's body, fetched from the literal URL in the row and nothing else, its slots
-    filled from the owner's checked `values`: JSON or text, at most 2 MB each, all inside one
-    wall clock. WidgetRefused names the first that failed, since code written for six bodies
-    is not run on five."""
+    filled from the owner's checked `values`: JSON, text or a picture, at most 2 MB each, all
+    inside one wall clock. WidgetRefused names the first that failed, since code written for six
+    bodies is not run on five."""
     filled = widget.values if values is None else values
 
     async def one(source: Source) -> Fetched:
@@ -1740,11 +1755,14 @@ async def fetch_sources(
                 " a feed, so pick a narrower address.",
                 frozenset({source.name}),
             )
-        if not _textual(got.content_type):
+        # Sniffed first: a server may send a picture as text/plain, or with no type at all.
+        picture = image_type(got.body)
+        if picture is None and not _textual(got.content_type):
             raise SourceFailed(
-                f"source {source.name} answered {got.content_type!r}; a widget reads JSON or text.",
+                f"source {source.name} answered {got.content_type!r}; a widget reads JSON, text"
+                " or a PNG, JPEG, WebP or GIF picture.",
                 frozenset({source.name}),
-                safe=f"source {source.name} answered something other than JSON or text",
+                safe=f"source {source.name} answered something other than JSON, text or a picture",
             )
         return Fetched(
             source,
@@ -1753,7 +1771,7 @@ async def fetch_sources(
                 "url": url,
                 "final_url": got.final_url,
                 "status": got.status,
-                "content_type": got.content_type,
+                "content_type": picture or got.content_type,
                 "bytes": len(got.body),
                 "fetched_at": now.isoformat(),
             },

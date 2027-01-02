@@ -1,6 +1,6 @@
 # Widget helpers: a widget with its own sub-agent that researches and builds for it
 
-> **Status:** In progress · **Last verified:** 2026-12-31 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4✅ (W4a✅ W4b✅ W4c✅) W5◻️
+> **Status:** In progress · **Last verified:** 2027-01-02 · **Waves:** W1✅ W2✅ (W2a✅ W2b✅ W2c✅) W3✅ (W3a✅ W3b✅ W3c✅) W4✅ (W4a✅ W4b✅ W4c✅) W5◻️
 
 The owner asked on 2026-12-30: "a widget might be able to include a sub agent task... so it can
 research and do things for the widget", then for a dedicated agent to research "the best way to
@@ -189,6 +189,11 @@ It runs on the widget's schedule (§2).
 - **`brief`** is up to 400 characters and tells the reader what to pull out.
 - **`fields`** is a flat list of up to 12 fields. Each is a `string` (`max` 300 or less), a
   `number`, an `integer`, a `boolean`, or an `enum` of up to 12 values. **`rows`** is 1 to 10.
+  *As built since 2027-01-02:* a `text` field is a write-up of up to 4,000 characters (default
+  2,000, two at most a block, rows times their `max` at most 24,000), cleaned like a string line
+  by line so its paragraphs survive, and never push-safe; `rows` is 1 to 25; a block with a text
+  field fills with 12,000 output tokens instead of 4,000 (owner: "a 300 character widget helper is almost
+  useless").
 
 ### 3.2 Two ways to gather
 

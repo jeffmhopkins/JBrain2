@@ -122,6 +122,8 @@ function researchOf(raw: unknown): Research | null {
 function fieldLine(f: Research["fields"][number]): string {
   if (f.type === "enum") return `${f.key}: one of ${f.values.join(", ")}`;
   if (f.type === "string") return `${f.key}: text${f.max ? `, ${f.max} characters at most` : ""}`;
+  if (f.type === "text")
+    return `${f.key}: a write-up${f.max ? `, ${f.max.toLocaleString("en-US")} characters at most` : ""}`;
   if (f.type === "boolean") return `${f.key}: yes or no`;
   return `${f.key}: ${f.type === "integer" ? "a whole number" : "a number"}`;
 }

@@ -358,6 +358,7 @@ describe("widget_approval card, the research helper (W2)", () => {
     fields: [
       { key: "headline", type: "string", max: 100 },
       { key: "stance", type: "enum", values: ["up", "down", "mixed"] },
+      { key: "outlook", type: "text", max: 4000 },
     ],
     rows: 5,
     max_age_h: 24,
@@ -378,6 +379,7 @@ describe("widget_approval card, the research helper (W2)", () => {
     expect(screen.getByText(/up to 5 rows in outlook\.json/)).toBeTruthy();
     expect(screen.getByText("headline: text, 100 characters at most")).toBeTruthy();
     expect(screen.getByText("stance: one of up, down, mixed")).toBeTruthy();
+    expect(screen.getByText("outlook: a write-up, 4,000 characters at most")).toBeTruthy();
   });
 
   it("names removing the helper as its own change", async () => {

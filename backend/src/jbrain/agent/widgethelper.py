@@ -72,6 +72,9 @@ def is_researching(widget_id: str) -> bool:
 
 
 FILL_MAX_TOKENS: Final = 4_000
+# Write-ups are long: up to `widgetresearch.TEXT_BUDGET` characters of them a fill (about 6,000
+# tokens), with room for the JSON, the short fields and the note around them.
+FILL_TEXT_MAX_TOKENS: Final = 12_000
 
 _FRAME = load_prompt(Path(__file__).parent / "prompts" / "widget_research_frame.prompt")
 _FILL = load_prompt(Path(__file__).parent / "widget_research_fill.prompt")
@@ -99,6 +102,11 @@ def frame(widget: Widget, research: Research) -> str:
         rows=research.rows,
         queries=queries,
     )
+
+
+def fill_tokens(research: Research) -> int:
+    has_text = any(f.type == "text" for f in research.fields)
+    return FILL_TEXT_MAX_TOKENS if has_text else FILL_MAX_TOKENS
 
 
 def fill_text(research: Research, findings: str, pages: list[Page], problem: str = "") -> str:
@@ -370,7 +378,7 @@ class ResearchRunner:
                     system=_FILL.render(),
                     user_text=fill_text(spec, findings, pages, problem),
                     json_schema=schema,
-                    max_tokens=FILL_MAX_TOKENS,
+                    max_tokens=fill_tokens(spec),
                     local_only=local_only,
                 )
             parsed = result.parsed
