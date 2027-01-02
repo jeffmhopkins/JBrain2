@@ -130,7 +130,7 @@ export function CoderSessionScreen({
   // pick, and an ask card's answer (sent in the current mode) leaves it as it was.
   const [sentMode, setSentMode] = useState(mode);
   // Its ask cards are a chat's questions too: no notification for one while its chat shows.
-  // A running session's Terminal and Desktop keep the chat in view under them. Stopped, each
+  // A running session's Terminal, Desktop and Preview keep the chat in view under them. Stopped, each
   // tab shows its own Start again panel alone, not two of them stacked.
   const running = row.state === "running";
   // The preview's expand button gives the page the whole stage, the chat set aside.

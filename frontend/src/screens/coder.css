@@ -538,10 +538,9 @@
   display: flex;
   flex-direction: column;
 }
-/* A running session's Terminal and Desktop split the stage: their view on top, the chat under
-   it, so the agent's reasoning stays readable while the owner watches it work. The chat comes
-   first in the DOM (it stays mounted across tabs), so order puts the view above it. Preview
-   can take the same split by marking its pane coder-split-top. */
+/* A running session's Terminal, Desktop and Preview split the stage: their view on top, the
+   chat under it, so the agent's reasoning stays readable while the owner watches it work. The
+   chat comes first in the DOM (it stays mounted across tabs), so order puts the view above it. */
 .coder-split > .coder-split-top {
   order: -1;
   flex: 0 0 50%;
@@ -554,6 +553,12 @@
   flex-basis: auto;
   height: min(50%, calc(100vw * 10 / 16 + 57px));
 }
+/* Under control the amber warning line (about 29px) and the touch strip (a 40px button, its
+   padding and border) sit in the pane too: without their room the screen letterboxes just when
+   the owner takes control to use it. */
+.coder-split > .coder-split-desktop:has(.coder-desktop-strip) {
+  height: min(50%, calc(100vw * 10 / 16 + 57px + 82px));
+}
 /* Landscape screens, a sideways phone included, have the room side by side (stacked, a
    sideways phone's transcript would all but vanish), the view the larger of the two. */
 @media (min-width: 600px) and (orientation: landscape) {
@@ -565,7 +570,8 @@
     min-width: 0;
   }
   .coder-split > .coder-split-top,
-  .coder-split > .coder-split-desktop {
+  .coder-split > .coder-split-desktop,
+  .coder-split > .coder-split-desktop:has(.coder-desktop-strip) {
     flex: 0 0 60%;
     height: auto;
     border-bottom: 0;
