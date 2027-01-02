@@ -964,8 +964,10 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
                 times=times,
             )
         except BookingRefused as exc:
-            again = exc.limit in ctx.refusals_shown
-            ctx.refusals_shown.add(exc.limit)
+            # Keyed by the words too: two unnamed limits ("other") are different refusals.
+            key = f"{exc.limit}:{exc}"
+            again = key in ctx.refusals_shown
+            ctx.refusals_shown.add(key)
             return ToolOutput(
                 str(exc)
                 + (" (The owner already has this turn's card saying so.)" if again else ""),

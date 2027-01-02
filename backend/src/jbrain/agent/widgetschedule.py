@@ -205,8 +205,9 @@ def parse(raw: Mapping[str, Any], tz: str | None, *, now: datetime | None = None
         if len(times) > 1:
             raise ScheduleError("every few hours takes one time, the first run's, like 03:00.")
         start = times or ("00:00",)
-        return Schedule(
-            freq=freq, times=start, tz=zone, every=_every(raw.get("every")), until=until
+        return _live(
+            Schedule(freq=freq, times=start, tz=zone, every=_every(raw.get("every")), until=until),
+            now,
         )
     if not times:
         raise ScheduleError('a schedule needs times, like ["07:00"].')
@@ -219,7 +220,14 @@ def parse(raw: Mapping[str, Any], tz: str | None, *, now: datetime | None = None
         days = tuple(sorted({_day(d) for d in listed}))
         if not days:
             raise ScheduleError('a weekly schedule needs days, like ["mon", "thu"].')
-    return Schedule(freq=freq, times=times, days=days, tz=zone, until=until)
+    return _live(Schedule(freq=freq, times=times, days=days, tz=zone, until=until), now)
+
+
+def _live(spec: Schedule, now: datetime | None) -> Schedule:
+    """A new schedule whose every slot is already behind it would be set and never run."""
+    if now is not None and spec.until is not None and spec.next_after(now) is None:
+        raise ScheduleError(f"its last run time on {spec.until} has already passed.")
+    return spec
 
 
 def stored(raw: Mapping[str, Any] | None) -> Schedule | None:

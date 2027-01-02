@@ -116,3 +116,13 @@ def test_a_bad_interval_or_end_is_refused(raw: dict[str, object], match: str) ->
 def test_every_few_hours_starts_at_midnight_when_given_no_time() -> None:
     got = parse({"freq": "hours", "every": 8}, NY)
     assert got.run_times() == ("00:00", "08:00", "16:00")
+
+
+def test_a_new_schedule_whose_last_slot_already_passed_is_refused() -> None:
+    # 23:00 UTC on Jan 2 is 6 PM in New York: a 7 AM daily ending today would never run.
+    late = datetime(2027, 1, 2, 23, tzinfo=UTC)
+    with pytest.raises(ScheduleError, match="already passed"):
+        parse({"freq": "daily", "times": ["07:00"], "until": "2027-01-02"}, NY, now=late)
+    # A stored one that has ended still reads back, to say so.
+    raw = {"freq": "daily", "times": ["07:00"], "days": [], "tz": NY, "until": "2027-01-02"}
+    assert stored(raw) is not None

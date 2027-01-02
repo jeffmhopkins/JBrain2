@@ -70,6 +70,14 @@ function runLine(run: WidgetHelperRun): string {
   return [when(run.started_at), how, `${run.steps} step${run.steps === 1 ? "" : "s"}`].join(" · ");
 }
 
+/** The device's local date this many days on, as a date input's YYYY-MM-DD. */
+function dayAhead(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function ScheduleEditor({
   state,
   onDone,
@@ -178,6 +186,8 @@ export function ScheduleEditor({
         <input
           id={`wg-until-${state.id}`}
           type="date"
+          min={dayAhead(0)}
+          max={dayAhead(366)}
           value={until}
           onChange={(e) => setUntil(e.target.value)}
         />

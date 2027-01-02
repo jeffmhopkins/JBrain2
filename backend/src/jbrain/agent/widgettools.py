@@ -1088,9 +1088,16 @@ def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload |
     )
 
 
-def schedule_ask_view(widget: Widget, schedule: widgetschedule.Schedule) -> ViewPayload:
+def schedule_ask_view(
+    widget: Widget,
+    schedule: widgetschedule.Schedule,
+    *,
+    outside: str = "",
+    researches: bool = False,
+) -> ViewPayload:
     """The owner's one tap for a schedule asked after outside text: its words, and the stored
-    form the card sends back through the owner's own schedule route."""
+    form the card sends back through the owner's own schedule route. It names the outside text
+    and whether each run also researches, so the owner weighs what a run costs."""
     return ViewPayload(
         view=SCHEDULE_ASK_VIEW,
         data={
@@ -1100,6 +1107,8 @@ def schedule_ask_view(widget: Widget, schedule: widgetschedule.Schedule) -> View
             "title": widget.shown_title,
             "words": schedule.words(),
             "schedule": schedule.stored(),
+            "outside": outside,
+            "researches": researches,
         },
     )
 
@@ -1712,13 +1721,25 @@ def build_widget_handlers(
         except widgetschedule.ScheduleError as exc:
             return ToolOutput(f"Didn't schedule {widget.name}: {exc}", result_brief="refused")
         if not may_save(ctx):
+            if not widget.approved:
+                # Allow could only fail on a widget that doesn't run yet.
+                return ToolOutput(
+                    f"Didn't schedule {widget.name}: it waits for the owner's OK on its card"
+                    " first.",
+                    result_brief="refused",
+                )
             # Each run fetches the owner's approved feeds: a page read this turn must not be
             # what sets how often, so the owner sets it with one tap on the words it will keep.
             return ToolOutput(
                 f"Asked the owner to run {widget.name} {schedule.words()}: the card shows"
                 " exactly that, and it starts once they tap Allow (it came after outside text"
                 " this turn). Tell them it's waiting on that one tap.",
-                view=schedule_ask_view(widget, schedule),
+                view=schedule_ask_view(
+                    widget,
+                    schedule,
+                    outside=outside_source(ctx.outside_reads),
+                    researches=widget.research is not None,
+                ),
                 result_brief="asked",
             )
         done = await repo.set_schedule(scoped, session_id, widget.id, schedule, now=utcnow())
@@ -1766,6 +1787,8 @@ def build_widget_handlers(
             )
             spec = widgetschedule.stored(w.schedule)
             runs = f"; runs {spec.words()} ({spec.tz})" if spec is not None else ""
+            if spec is not None and spec.ended(utcnow()):
+                runs += ", ended: its last day has passed"
             helper = widgetresearch.stored(w.research)
             if helper is not None:
                 runs += f"; its helper researches {helper.name}" + (

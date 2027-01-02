@@ -2395,6 +2395,17 @@ async def test_schedule_after_outside_text_asks_with_one_card_and_sets_nothing(
     data = asked.view.data
     assert data["words"] == f"every 6 hours from 3:00 AM until {_SOON:%a, %b} {_SOON.day}"
     assert data["schedule"]["every"] == 6 and data["schedule"]["until"] == _SOON.isoformat()
+    assert data["outside"] and data["researches"] is False
+
+
+async def test_no_ask_card_for_a_widget_that_waits_for_its_ok(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["snow-watch"] = _widget(name="snow-watch", approved_at=None)
+    out = await _tool(repo)(
+        {"action": "schedule", "name": "snow-watch", "freq": "daily", "times": ["07:00"]},
+        _ctx(outside_reads=["web_fetch"]),
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused" and out.view is None
 
 
 async def test_an_hours_schedule_takes_in_a_clean_turn(owners_turn: None) -> None:

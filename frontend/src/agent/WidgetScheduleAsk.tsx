@@ -6,12 +6,15 @@ import { type ReactNode, useState } from "react";
 import { api } from "../api/client";
 import { useLive } from "./WidgetCard";
 import { changeLiveWidget } from "./views/liveWidget";
+import "./widgetScheduleAsk.css";
 import type { ViewProps } from "./views/registry";
 
 interface Asked {
   id: string;
   title: string;
   words: string;
+  outside: string;
+  researches: boolean;
   schedule: { freq: string; times: string[]; days: number[]; every?: number; until?: string };
 }
 
@@ -23,6 +26,8 @@ function seed(data: Record<string, unknown>): Asked | null {
     id,
     title: String(data.title || data.name || "the widget"),
     words: String(data.words || ""),
+    outside: typeof data.outside === "string" ? data.outside : "",
+    researches: data.researches === true,
     schedule: s,
   };
 }
@@ -67,10 +72,14 @@ export function WidgetScheduleAskCard({ data }: ViewProps): ReactNode {
   return (
     <div className="pc-receipt ft-receipt wsa-ask">
       <span className="pc-receipt-txt">
-        Run <b>{asked.title}</b> {asked.words}?
+        Run <b>{asked.title}</b> {asked.words}
+        {asked.schedule.until ? "" : ", with no end day"}?
         <small className="wsa-why">
-          Each run fetches its allowed sources and redraws it, with no Jerv turn. Jerv asked after
-          reading outside text, so it waits for you.
+          {asked.researches
+            ? "Each run researches the web with its helper, then fetches its allowed sources and redraws it."
+            : "Each run fetches its allowed sources and redraws it, with no Jerv turn."}{" "}
+          Jerv asked after reading outside text
+          {asked.outside ? ` (${asked.outside})` : ""}, so it waits for you.
         </small>
       </span>
       {failed && (
