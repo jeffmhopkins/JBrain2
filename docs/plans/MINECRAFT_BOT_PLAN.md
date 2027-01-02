@@ -1507,14 +1507,19 @@ sleep in a bed at all.
     and fought off a creeper; then an ore trip's way back up its stair stuck 10 blocks
     under home, and three walks home ("stuck") stopped the run. A step up is a jump, so
     the way back now also digs out a block over the head of where it stands, unless sand or
-    gravel sits on it. Still open: the same head room on a leave_mine, which never digs,
-    and a walk home from straight under it, which no climb plan yet handles.
+    gravel sits on it. Still open: the same head room on a leave_mine, which never digs.
     Trial 63 (seed 10007429) lost one life to a drowned on its sheep line, then built a
     walled, lit home and dug 8 mines and 440 blocks. A strip mine's next spot filled with
     gravel from above as it stepped in; it turned home and stuck on a clear step of its
     stair, and the walks home that followed ran into water. A spot refilled by sand or
     gravel is now dug again (a few times a spot), and a way back stuck on a clear step
     backs off a step and tries again (three times a trip).
+    Trial 64 (seed 827456575) cut the trunk under its new crafting table and stood 4
+    blocks under it; every walk there was "stuck", and the run stopped in its first
+    minutes. A walk with climbs that fails within 3 blocks of its goal's column, 2 or
+    more under it, now digs a stair up one way, a quarter round when that way won't
+    dig, until level with it (at most 24 steps), once a walk. That also closes trial
+    62's open case, a walk home from straight under it.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
