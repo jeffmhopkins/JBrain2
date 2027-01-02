@@ -28,7 +28,7 @@ export function byChat(
 
 /** The row's small print: when it runs, and when next. */
 export function runsWords(w: StandingWidget): string {
-  if (!w.schedule) return "No schedule: it researches only on Update now";
+  if (!w.schedule) return "No schedule · researches when you refresh";
   const next = w.schedule.next_run_at ? `, next ${when(w.schedule.next_run_at)}` : "";
   return `Runs ${w.schedule.words}${next}`;
 }

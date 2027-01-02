@@ -35,6 +35,7 @@ import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { RefreshIcon } from "../components/icons";
 import { HelperTab, ScheduleRow, helperChip, helperFailed } from "./WidgetHelperTab";
+import { OpenChatContext } from "./openChat";
 import { Lightbox } from "./views/Lightbox";
 import {
   type LiveWidget,
@@ -42,6 +43,7 @@ import {
   changeLiveWidget,
   getLiveWidget,
   loadLiveWidget,
+  refreshLiveWidget,
   runLiveWidget,
   seedLiveWidget,
   setLiveValues,
@@ -249,6 +251,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const [zoom, setZoom] = useState(false);
   const [big, setBig] = useState(false);
   const fix = useContext(WidgetFixContext);
+  const chat = useContext(OpenChatContext);
   const watching = live?.state.watch?.state === "watching";
   const everyMs =
     watching && live ? Math.max(60, live.state.watch?.every_seconds ?? 0) * 1000 : null;
@@ -258,7 +261,13 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const at = dataTime(state);
   const stale = at !== null && now - at.getTime() > staleAfter(state.watch);
   const running = live.running || state.running;
-  const refresh = () => void runLiveWidget(id);
+  const refresh = () => void refreshLiveWidget(id);
+  // While the helper researches, its chat streams its steps and thinking as the model writes
+  // them: the card offers it in one tap, not only from the Helper tab (owner, 2027-01-02).
+  // A fixed helper runs the box's own searches, no model: nothing streams, so no link.
+  const helperChat =
+    state.helper?.running && state.helper.mode === "agent" ? state.helper.session_id : null;
+  const watchLive = helperChat && chat ? () => chat.open(helperChat) : null;
   const time = at ? clock(at) : "now";
   const chipText = running ? "…" : stale ? "stale" : time;
   // A refused tap is the box's own words; a failed run is the code's, shown behind Details.
@@ -320,6 +329,17 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
+      {watchLive && (
+        <p className="wg-foot wg-hlive">
+          <span className="wg-hdot" aria-hidden="true" /> Researching now ·{" "}
+          <button type="button" className="wg-fix-btn" onClick={watchLive}>
+            Watch it live
+          </button>
+        </p>
+      )}
+      {live.note && !state.helper?.running && (
+        <p className="wg-foot">Research not rerun: {live.note}.</p>
+      )}
       {state.helper?.error && !state.helper.running && (
         <p className="wg-foot wg-hfail">{helperFailed(state.helper)}</p>
       )}
@@ -530,7 +550,7 @@ export function ControlsSheet({
     async (action: string | null) => {
       if (!(await store())) return;
       onClose();
-      await runLiveWidget(state.id, action);
+      await (action === null ? refreshLiveWidget(state.id) : runLiveWidget(state.id, action));
     },
     [onClose, state.id, store],
   );

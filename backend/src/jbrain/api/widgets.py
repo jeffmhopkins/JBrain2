@@ -46,7 +46,7 @@ from jbrain.agent.watches import (
 )
 from jbrain.agent.watchlane import error_words, owner_today, owner_tz, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
-from jbrain.agent.widgethelper import KEEP_RUNS, is_researching
+from jbrain.agent.widgethelper import KEEP_RUNS, is_researching, live_chat
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     StaleProposal,
@@ -287,7 +287,7 @@ class HelperLine(BaseModel):
             stale=facts["stale"],
             hosts=[str(h) for h in snap.get("hosts") or []],
             error=snap.get("error"),
-            session_id=w.research_session_id,
+            session_id=live_chat(w.id) or w.research_session_id,
             running=is_researching(w.id) if running is None else running,
             shape=widgetresearch.shape_words(spec),
             mode=spec.mode,

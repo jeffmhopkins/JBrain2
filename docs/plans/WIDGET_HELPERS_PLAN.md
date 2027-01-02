@@ -110,6 +110,13 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
   chain of future tasks that reruns a widget is refused and pointed at the widget schedule
   (`futuretasktools.widget_refresh`), and the tool text adds an alert only when the owner asks,
   at a threshold that matters to them.
+- **Refresh reruns the helper (as built 2027-01-02).** The owner expected the card's refresh to
+  research too. On a widget with a helper, the time chip and the sheet's Refresh now redraw from
+  the sources at once, then start the helper as Update now does (its own run redraws the card
+  when it ends); when the helper can't start, the card says *Research not rerun: …* in the box's
+  words. While it researches the card offers **Watch it live**, the helper's chat, where its steps
+  and thinking stream as the model writes them. jerv's `widget run` and a widget's own buttons
+  stay sources-only. The Tasks row reads *No schedule · researches when you refresh*.
 
 ## 3. The helper's first job: research (W2 and W3)
 

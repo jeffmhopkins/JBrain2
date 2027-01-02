@@ -591,6 +591,65 @@ describe("widget_card, its research helper (W2c)", () => {
     return { open, runs };
   }
 
+  function renderWithChat() {
+    const open = vi.fn();
+    render(
+      <OpenChatContext.Provider value={{ open, has: () => true }}>
+        <ToolView payload={view(payload)} />
+      </OpenChatContext.Provider>,
+    );
+    return open;
+  }
+
+  it("refresh redraws from the sources, then starts the helper and offers to watch it live", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper }));
+    const run = vi.spyOn(api, "runWidget").mockResolvedValue(state({ helper }));
+    const update = vi
+      .spyOn(api, "updateWidgetResearch")
+      .mockResolvedValue(state({ helper: { ...helper, running: true } }));
+    const open = renderWithChat();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh / }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith("w1"));
+    expect(run).toHaveBeenCalledBefore(update);
+    fireEvent.click(await screen.findByRole("button", { name: "Watch it live" }));
+    expect(open).toHaveBeenCalledWith("helper-chat");
+  });
+
+  it("refresh still redraws when the helper can't rerun, and says why in a few words", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper }));
+    const run = vi.spyOn(api, "runWidget").mockResolvedValue(state({ helper }));
+    vi.spyOn(api, "updateWidgetResearch").mockRejectedValue(
+      new ApiError(409, "its helper ran in the last 15 minutes"),
+    );
+    renderWithChat();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh / }));
+    expect(
+      await screen.findByText("Research not rerun: its helper ran in the last 15 minutes."),
+    ).toBeTruthy();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refresh while the helper researches only reads the card again", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper: { ...helper, running: true } }));
+    const run = vi.spyOn(api, "runWidget");
+    const update = vi.spyOn(api, "updateWidgetResearch");
+    renderWithChat();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh / }));
+    await waitFor(() => expect(api.widgetCard).toHaveBeenCalledTimes(2));
+    expect(run).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("a widget with no helper refreshes from its sources only", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
+    vi.spyOn(api, "runWidget").mockResolvedValue(state());
+    const update = vi.spyOn(api, "updateWidgetResearch");
+    renderWithChat();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh / }));
+    await waitFor(() => expect(api.runWidget).toHaveBeenCalled());
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("puts a research chip in the bottom row with the result's time", async () => {
     vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper }));
     render(<ToolView payload={view(payload)} />);
