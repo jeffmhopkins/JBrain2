@@ -512,6 +512,11 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
                   {`{${slot.name}}`} is your pick: {slotRange(slot)}
                 </span>
               ))}
+              {s.url.includes("{now}") && (
+                <span className="wg-slot">
+                  {"{now}"} is the time of each run, so a cached picture is fetched fresh
+                </span>
+              )}
               {s.tried && <span className="wg-tried">{triedLine(s.tried)}</span>}
             </li>
           ))}

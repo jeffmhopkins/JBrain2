@@ -297,7 +297,7 @@ def check_slots(url: str, controls: Sequence[Control]) -> list[str]:
     if "{" in urlsplit(url).netloc:
         raise ControlError("puts a slot in the host; a slot fills the path or query only.")
     parts = urlsplit(url)
-    if NOW_SLOT in SLOT_RE.findall(parts.path + parts.fragment):
+    if any(NOW_SLOT in SLOT_RE.findall(piece) for piece in (parts.path, parts.fragment)):
         raise ControlError(f"puts {{{NOW_SLOT}}} outside the query; it only busts a cache.")
     declared = inputs_of(controls)
     for slot in slots:
