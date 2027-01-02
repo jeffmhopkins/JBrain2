@@ -93,6 +93,8 @@ export const REST_MAX_TICKS = 2400;
 export const SHOT_HOLES = 3;
 // A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
 export const WALK_GAIN = 4;
+// Mine sites skipped in a row for a walk there that failed, before such walks are faults.
+export const SITE_WALK_SKIPS = 4;
 export const CRAWLS_MAX = 6;
 // The pack's holeDaylight (bot_rules HOLE_OUT_TICKS to 11000): a hole begun then rests.
 export const SHOT_FROM = 2000;
@@ -1316,6 +1318,16 @@ export const learn = (s, answer, st) => {
   }
   // Walks don't count: a cut dig, a walk back and the dig cut again is the loop.
   if (status === "done" && s.verb !== "go_to") st.interrupts = 0;
+  // A site it can't walk to (a sand pit there, trial 69): the next site, no fault; a run of
+  // them, though, is one each, so nowhere to mine still stops it.
+  if (s.verb === "go_to" && s.site != null && s.site >= 0 && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    st.site_walks_failed = (st.site_walks_failed ?? 0) + 1;
+    if (st.site_walks_failed <= SITE_WALK_SKIPS) {
+      st.sites_skipped = (st.sites_skipped ?? 0) + 1;
+      return;
+    }
+  }
+  if (s.verb === "strip_mine" && status === "done") st.site_walks_failed = 0;
   if (s.why === BACK_TO_MINE && status !== "done") {
     // Stuck in the mine's tunnel or on the way: those ores are left, not a fault.
     st.ores = [];
