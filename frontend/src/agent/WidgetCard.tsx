@@ -497,7 +497,14 @@ export function ControlsSheet({
   live,
   onClose,
   tab: first = "controls",
-}: { live: LiveWidget; onClose: () => void; tab?: SheetTab }): ReactNode {
+  onOpen,
+}: {
+  live: LiveWidget;
+  onClose: () => void;
+  tab?: SheetTab;
+  /** Opens the widget itself, where the sheet is reached from somewhere other than its card. */
+  onOpen?: (() => void) | undefined;
+}): ReactNode {
   const { state } = live;
   const [tab, setTab] = useState<SheetTab>(state.helper ? first : "controls");
   const ask = useContext(WidgetAskContext);
@@ -602,6 +609,11 @@ export function ControlsSheet({
               onChange={(v) => setDraft((d) => ({ ...d, [c.name]: v }))}
             />
           ))}
+          {onOpen && (
+            <button type="button" className="wg-btn wg-openw" onClick={onOpen}>
+              Open the widget
+            </button>
+          )}
           <div className="wg-btns">
             <button type="button" className="wg-btn go" onClick={() => void press(null)}>
               <span aria-hidden="true">↻</span> {dirty ? "Apply and refresh" : "Refresh"}

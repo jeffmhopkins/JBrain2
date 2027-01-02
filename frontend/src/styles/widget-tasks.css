@@ -560,3 +560,9 @@ b.ct-wa-t {
   width: calc(8px * var(--font-scale));
   height: calc(8px * var(--font-scale));
 }
+/* The thumbnail opens the widget itself, beside the row's tap that opens its controls. */
+.fb-shell .ct-show {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}

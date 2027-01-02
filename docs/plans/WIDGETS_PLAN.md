@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-30 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
+> **Status:** In progress · **Last verified:** 2027-01-02 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5✅ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -447,7 +447,9 @@ on-box run of a real watch with the owner is still to do, so W4 stays open):
   tasks with a tap-twice Cancel (the list moved here from the Settings row's sheet, which keeps
   only who may book and the Tasks-page switch; a refused card's *See this chat's tasks* now opens
   this tab); *Widgets*, each with its picture, *Data as of*, Run (the card's run route, no Dave
-  turn) and a tap that opens the card's own controls sheet (Controls C). The footnote says the
+  turn) and a tap that opens the card's own controls sheet (Controls C). The picture opens the
+  widget itself, its whole card in a sheet, and the controls sheet leads with *Open the widget*
+  (owner, 2027-01-02: "I can't see a way to open the widget from the task view"). The footnote says the
   Tasks page lists watches from every chat. A non-jerv chat reads nothing and says so. The tab
   reads `GET /api/sessions/{id}/watches` and `GET /api/sessions/{id}/widgets` (owner-only, under
   the chat's narrowed context) when the panel opens, after each turn, and every 30 s while a

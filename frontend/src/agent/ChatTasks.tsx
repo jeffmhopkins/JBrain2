@@ -18,8 +18,16 @@ import {
   api,
   generatedImageSmallUrl,
 } from "../api/client";
+import { Sheet } from "../components/Sheet";
 import { ARM_MS, UpcomingRows, booksWork, useChatFutureTasks } from "./FutureTasks";
-import { ControlsSheet, type WidgetAsk, WidgetAskContext, dataTime, useLive } from "./WidgetCard";
+import {
+  ControlsSheet,
+  type WidgetAsk,
+  WidgetAskContext,
+  WidgetCardView,
+  dataTime,
+  useLive,
+} from "./WidgetCard";
 import { loadLiveWidget, putLiveWidget, runLiveWidget } from "./views/liveWidget";
 import {
   type WatchLike,
@@ -260,9 +268,11 @@ export function WatchRow<W extends RowWatch>({
 function WidgetRow({
   first,
   onOpen,
+  onShow,
 }: {
   first: WidgetCardState;
   onOpen: (id: string) => void;
+  onShow: (id: string) => void;
 }): ReactNode {
   const live = useLive(first.id);
   const state = live?.state ?? first;
@@ -281,19 +291,24 @@ function WidgetRow({
     <div className="ct-row">
       <button
         type="button"
+        className="ct-thumb ct-show"
+        aria-label={`Open ${name}`}
+        onClick={() => onShow(state.id)}
+      >
+        {state.image_id ? (
+          <img src={generatedImageSmallUrl(state.image_id, 640)} alt="" />
+        ) : (
+          <span className="ct-nothumb" aria-hidden="true">
+            ↻
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
         className="ct-open"
         aria-label={`Open ${name}’s controls`}
         onClick={() => onOpen(state.id)}
       >
-        <span className="ct-thumb">
-          {state.image_id ? (
-            <img src={generatedImageSmallUrl(state.image_id, 640)} alt="" />
-          ) : (
-            <span className="ct-nothumb" aria-hidden="true">
-              ↻
-            </span>
-          )}
-        </span>
         <span className="ct-main">
           <span className="ct-title">{name}</span>
           <span className="ct-sub">{sub}</span>
@@ -339,7 +354,10 @@ export function ChatTasks({
   onJump?: ((watch: WatchState) => void) | undefined;
 }): ReactNode {
   const [open, setOpen] = useState<string | null>(null);
+  // The widget itself, opened whole: its card, as the chat shows it.
+  const [shown, setShown] = useState<string | null>(null);
   const live = useLive(open);
+  const seen = useLive(shown);
   const { watches, widgets, upcoming } = data;
   if (!chatId || (watches.length === 0 && upcoming.length === 0 && widgets.length === 0)) {
     return (
@@ -387,7 +405,7 @@ export function ChatTasks({
             />
             <div className="cp-group">
               {unwatched.map((w) => (
-                <WidgetRow key={w.id} first={w} onOpen={(id) => setOpen(id)} />
+                <WidgetRow key={w.id} first={w} onOpen={setOpen} onShow={setShown} />
               ))}
             </div>
           </>
@@ -396,7 +414,21 @@ export function ChatTasks({
           {watches.length > 0 ? "Tap a watch to jump to where you set it up in the chat. " : ""}
           Everything this chat runs on its own. The Tasks page lists watches from every chat.
         </p>
-        {open !== null && live && <ControlsSheet live={live} onClose={() => setOpen(null)} />}
+        {open !== null && live && (
+          <ControlsSheet
+            live={live}
+            onClose={() => setOpen(null)}
+            onOpen={() => {
+              setOpen(null);
+              setShown(live.state.id);
+            }}
+          />
+        )}
+        {shown !== null && seen && (
+          <Sheet title={watchTitle(seen.state)} onClose={() => setShown(null)}>
+            <WidgetCardView data={{ widget_id: shown, ...seen.state }} refs={[]} />
+          </Sheet>
+        )}
       </div>
     </WidgetAskContext.Provider>
   );
