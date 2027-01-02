@@ -1495,7 +1495,10 @@ sleep in a bed at all.
     Shot at and hurt, it now digs a covered hole where it got away to and rests there, out
     of the arrows: a `hole_up` begun by day is a rest, out once healed (health 18) or
     after 2400 ticks, and one begun at dusk still waits for the sun. A new retreat from a
-    shooter asks again, up to three holes until it is healed. No new arg, so no update.
+    shooter asks again, up to three holes until it is healed; a shot in the dark is
+    forgotten. Any `hole_up` begun between ticks 2000 and 11000 is now such a rest,
+    answering "rested"; one that runs into the night answers "out" at sunup and counts as
+    a night done. No new arg, so no update.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

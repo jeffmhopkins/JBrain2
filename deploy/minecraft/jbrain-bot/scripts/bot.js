@@ -1089,7 +1089,9 @@ const holeUpTask = (b, tick) => {
     },
     wait(b, tick) {
       const day = R.holeDaylight(world.getTimeOfDay());
-      // A rest that runs into the dark waits out the night as a night's hole would.
+      // A rest that runs into the dark waits out the night as a night's hole would, and
+      // answers as one: the routine's next day starts from it.
+      if (!day) s.dark = true;
       const healed = !until || healthOf(b) >= until;
       if ((healed && day) || (tick >= s.waitUntil && (day || !until))) Object.assign(s, { phase: "open" });
       return null;
@@ -1108,7 +1110,7 @@ const holeUpTask = (b, tick) => {
       if (!to) {
         b.stopMoving();
         hole = undefined;
-        return ["done", { outcome: "out", at: at(b) }];
+        return ["done", { outcome: until && !s.dark ? "rested" : "out", at: at(b) }];
       }
       const r = stepTo(b, to, tick);
       if (r === "stuck") return ["failed", { why: "stuck climbing out of the hole" }];

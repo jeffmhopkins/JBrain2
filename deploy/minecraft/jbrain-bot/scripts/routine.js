@@ -91,6 +91,9 @@ export const REST_MAX_TICKS = 2400;
 // by its bed four times, walked back to rest each time, and died four times. Tries of
 // that hole before it is healed again.
 export const SHOT_HOLES = 3;
+// The pack's holeDaylight (bot_rules HOLE_OUT_TICKS to 11000): a hole begun then rests.
+export const SHOT_FROM = 2000;
+export const SHOT_UNTIL = 11000;
 // Torches kept inside the home's wall, at its inner corners: a dark ring is where mobs
 // spawn by the bed (trial 17, 2026-12-31: four deaths inside its own wall in one night,
 // then a creeper took the bed). Two at its corners light all of it.
@@ -785,8 +788,12 @@ export const decide = (obs, st, windingDown = false) => {
     st.shot = false;
     st.shot_holes = 0;
   }
-  // By day only: a hole begun at dusk is a night's, which the routine's own night decides.
-  if (st.shot && !windingDown && st.shot_holes < SHOT_HOLES && phase(int(obs.time?.tick ?? 0) || 0) === "day") return shotHole();
+  // Only while the pack's hole would be a rest (its holeDaylight): one begun at dusk is a
+  // night's, which the routine's own night decides, and a shot in the dark is forgotten,
+  // never dug for hours later.
+  const clock = mod(int(obs.time?.tick ?? 0) || 0, DAY_TICKS);
+  if (clock < SHOT_FROM || clock >= SHOT_UNTIL) st.shot = false;
+  if (st.shot && !windingDown && st.shot_holes < SHOT_HOLES) return shotHole();
   const home = obs.home?.bed;
   if (!Array.isArray(home) || home.length !== 3) {
     // Its things first, by day: trial 23 (2026-12-31) was shot down cutting wood for a new
@@ -1034,15 +1041,16 @@ export const learn = (s, answer, st) => {
     // Its word on where the body is, a cut short night or not. An answer without it (a
     // sidecar blip) is no word: the bot may well still be sealed in.
     if ("hole" in answer) st.in_hole = Boolean(answer.hole);
-    // A rest hole is never a night's: no night done, no fault. Each one dug or refused
-    // counts; a shot after it (obs.shot_at) asks for another.
+    // A rest hole by day is no night done and no fault. Each one dug or refused counts; a
+    // shot after it (obs.shot_at) asks for another. One cut short is handled as any cut,
+    // and one that ran into the dark came out at sunup ("out"), a night done as any.
     if (s.shot) {
       st.shot_hole = st.in_hole;
       if (!st.in_hole) {
         st.shot_holes += 1;
         st.shot = false;
       }
-      return;
+      if (!outcome.startsWith("interrupted:") && !(status === "done" && outcome === "out")) return;
     }
   }
   if (s.wall && outcome.startsWith("busy with")) {

@@ -470,7 +470,8 @@ test("hurt by day it walks home and rests there until healed, then goes on", () 
 test("shot at and hurt, it holes up where it got away to and heals there, never walking home into the arrows", () => {
   const st = state();
   const away = { x: 108.5, y: 64, z: 204.5 };
-  const hurt = (kw = {}) => obs({ pos: away, health: 6, hunger: 20, shot_at: 500, ...kw });
+  const NOON = { tick: 5000 };
+  const hurt = (kw = {}) => obs({ pos: away, health: 6, hunger: 20, shot_at: 500, time: NOON, ...kw });
   let s = r.decide(hurt(), st);
   assert.deepEqual([s.verb, s.args, s.shot], ["hole_up", {}, true]);
   // Down it: sent again as the same rest, and never a night's.
@@ -478,8 +479,9 @@ test("shot at and hurt, it holes up where it got away to and heals there, never 
   assert.deepEqual([st.in_hole, st.shot_hole, st.shot_holes, st.fails], [true, true, 0, 0]);
   s = r.decide(hurt(), st);
   assert.deepEqual([s.verb, s.shot], ["hole_up", true]);
-  r.learn(s, { status: "done", outcome: "out", hole: false }, st);
-  assert.deepEqual([st.in_hole, st.shot_hole, st.shot, st.shot_holes, st.hole_next, st.stored_tonight], [false, false, false, 1, false, false]);
+  st.torch_done = true;
+  r.learn(s, { status: "done", outcome: "rested", hole: false }, st);
+  assert.deepEqual([st.in_hole, st.shot_hole, st.shot, st.shot_holes, st.torch_done, st.fails], [false, false, false, 1, true, 0]);
   // The same retreat is never read twice: the rest goes on at home.
   assert.equal(r.decide(hurt(), st).why, "hurt: home to rest");
   // A new one asks for another hole, up to SHOT_HOLES before it is healed again.
@@ -499,6 +501,18 @@ test("shot at and hurt, it holes up where it got away to and heals there, never 
   assert.deepEqual([dead.shot, dead.shot_hole, dead.shot_holes], [false, false, 0]);
   assert.notEqual(r.decide(hurt(), state(), true).verb, "hole_up");
   assert.notEqual(r.decide(hurt({ time: DUSK }), state()).verb, "hole_up");
+  // A shot in the dark is forgotten, never dug for at sunup.
+  const dark = state();
+  assert.notEqual(r.decide(hurt({ time: NIGHT }), dark).verb, "hole_up");
+  assert.notEqual(r.decide(hurt(), dark).verb, "hole_up");
+  // One that ran into the night came out at sunup: a night done, its resets with it.
+  const long = state({ torch_done: true, stored_tonight: true });
+  r.learn(r.step("hole_up", {}, { shot: true }), { status: "done", outcome: "out", hole: false }, long);
+  assert.deepEqual([long.torch_done, long.stored_tonight, long.shot_holes], [false, false, 1]);
+  // One cut short is a cut as any: a pause, and the reflex's count.
+  const cut = state();
+  r.learn(r.step("hole_up", {}, { shot: true }), { status: "failed", why: "interrupted: a zombie hurt the bot, fighting back", hole: true }, cut);
+  assert.deepEqual([cut.shot_hole, cut.fails], [true, 0]);
 });
 
 test("a rest eats first when it is too hungry to heal, and none without food", () => {

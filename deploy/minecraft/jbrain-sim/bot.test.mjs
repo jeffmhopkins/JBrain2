@@ -2429,7 +2429,7 @@ test("hole_up begun by day rests in it until healed, and one begun at dusk waits
   assert.equal(final("r"), undefined, "the sun is up, but it isn't healed");
   bot.health.currentValue = 18;
   for (let i = 0; i < 120 && !final("r"); i++) loops(1);
-  assert.deepEqual([final("r").status, final("r").outcome, final("r").hole], ["done", "out", false]);
+  assert.deepEqual([final("r").status, final("r").outcome, final("r").hole], ["done", "rested", false]);
   // Dug at dusk, well or not, it waits for the sun.
   ready(14000, 20);
   send({ op: "hole_up", id: "d" });
