@@ -1569,7 +1569,7 @@ sleep in a bed at all.
     covered holes, then logs, a table and a bed, 290 blocks from its spawn. Three walks
     to its new home's spot each ended in an error, a block read in a chunk the game had
     not loaded yet, and the run stopped. A task now waits out such reads for up to 40
-    loops (10 seconds) while the area round the bot loads.
+    loops in a row (10 seconds) while the area round the bot loads.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

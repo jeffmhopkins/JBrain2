@@ -2906,6 +2906,8 @@ const loop = () => {
     thaw(b);
     if (task) {
       const out = task.step(b, tick);
+      // Unloaded reads counted in a row: a long walk crosses many areas as they load.
+      task.unloaded = 0;
       if (out) {
         if (task.kind !== "place") b.stopMoving();
         finish(b, out[0], out[1]);
