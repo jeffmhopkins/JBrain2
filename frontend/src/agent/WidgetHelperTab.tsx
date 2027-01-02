@@ -16,6 +16,15 @@ import { OpenChatContext } from "./openChat";
 import { changeLiveWidget } from "./views/liveWidget";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// The box's spacings for an every-few-hours schedule (widgetschedule.EVERY_HOURS): each divides
+// the day, so the runs fall at the same local times every day.
+const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12];
+const FREQ_WORDS = {
+  daily: "Every day",
+  weekdays: "Weekdays",
+  weekly: "Weekly",
+  hours: "Every few hours",
+} as const;
 
 /** "Today 7:02 AM", "Yesterday 7:02 AM", or "Dec 28, 7:02 AM", in the device's zone. */
 export function when(iso: string | null, now: Date = new Date()): string {
@@ -69,8 +78,19 @@ export function ScheduleEditor({
   const [freq, setFreq] = useState<WidgetScheduleLine["freq"]>(now?.freq ?? "weekdays");
   const [times, setTimes] = useState<string[]>(now?.times.length ? now.times : ["07:00"]);
   const [days, setDays] = useState<number[]>(now?.days.length ? now.days : [1]);
+  const [every, setEvery] = useState<number>(now?.every || 6);
+  const [until, setUntil] = useState<string>(now?.until ?? "");
+  const hours = freq === "hours";
+  // Every few hours keeps one time, the first run's; the others are a day's worth of times.
+  const shown = hours ? times.slice(0, 1) : times;
   const save = async () => {
-    const body = { freq, times: times.filter(Boolean), days: freq === "weekly" ? days : [] };
+    const body = {
+      freq,
+      times: shown.filter(Boolean),
+      days: freq === "weekly" ? days : [],
+      until: until || null,
+      ...(hours ? { every } : {}),
+    };
     if (await changeLiveWidget(state.id, () => api.setWidgetSchedule(state.id, body))) onDone();
   };
   const off = async () => {
@@ -80,7 +100,7 @@ export function ScheduleEditor({
     <fieldset className="wg-sched">
       <legend className="wg-lab">When it runs</legend>
       <div className="seg-row wg-sched-freq" aria-label="How often">
-        {(["daily", "weekdays", "weekly"] as const).map((f) => (
+        {(["daily", "weekdays", "weekly", "hours"] as const).map((f) => (
           <button
             key={f}
             type="button"
@@ -88,7 +108,7 @@ export function ScheduleEditor({
             className={`seg${freq === f ? " seg-on" : ""}`}
             onClick={() => setFreq(f)}
           >
-            {f === "daily" ? "Every day" : f === "weekdays" ? "Weekdays" : "Weekly"}
+            {FREQ_WORDS[f]}
           </button>
         ))}
       </div>
@@ -110,10 +130,28 @@ export function ScheduleEditor({
           ))}
         </div>
       )}
-      {times.map((t, i) => (
+      {hours && (
+        <div className="wg-row">
+          <label className="wg-lab" htmlFor={`wg-every-${state.id}`}>
+            Every
+          </label>
+          <select
+            id={`wg-every-${state.id}`}
+            value={every}
+            onChange={(e) => setEvery(Number(e.target.value))}
+          >
+            {EVERY_HOURS.map((h) => (
+              <option key={h} value={h}>
+                {h === 1 ? "hour" : `${h} hours`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {shown.map((t, i) => (
         <div className="wg-row" key={`${i}-${times.length}`}>
           <label className="wg-lab" htmlFor={`wg-time-${state.id}-${i}`}>
-            {i === 0 ? "At" : "And at"}
+            {hours ? "Starting" : i === 0 ? "At" : "And at"}
           </label>
           <input
             id={`wg-time-${state.id}-${i}`}
@@ -121,7 +159,7 @@ export function ScheduleEditor({
             value={t}
             onChange={(e) => setTimes((cur) => cur.map((x, j) => (j === i ? e.target.value : x)))}
           />
-          {times.length > 1 && (
+          {shown.length > 1 && (
             <button
               type="button"
               className="wg-btn wg-mini"
@@ -133,8 +171,29 @@ export function ScheduleEditor({
           )}
         </div>
       ))}
+      <div className="wg-row">
+        <label className="wg-lab" htmlFor={`wg-until-${state.id}`}>
+          Until
+        </label>
+        <input
+          id={`wg-until-${state.id}`}
+          type="date"
+          value={until}
+          onChange={(e) => setUntil(e.target.value)}
+        />
+        {until && (
+          <button
+            type="button"
+            className="wg-btn wg-mini"
+            aria-label="Run with no end"
+            onClick={() => setUntil("")}
+          >
+            ✕
+          </button>
+        )}
+      </div>
       <div className="wg-btns">
-        {times.length < 4 && (
+        {!hours && times.length < 4 && (
           <button
             type="button"
             className="wg-btn"
@@ -165,6 +224,7 @@ export function ScheduleRow({ state }: { state: WidgetCardState }): ReactNode {
       <span className="wg-lab">Runs</span>
       <span className="wg-hval">
         {state.schedule ? state.schedule.words : "Not on a schedule"}
+        {state.schedule?.ended && <small className="wg-hsub">Its last day has passed.</small>}
         {state.schedule && state.schedule.failures >= 3 && (
           <small className="wg-hsub warn">The last {state.schedule.failures} runs failed.</small>
         )}

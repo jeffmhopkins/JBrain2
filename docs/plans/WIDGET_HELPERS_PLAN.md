@@ -95,6 +95,17 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
   `alert_template` once: a push, never a wake. If the widget also has a watch, the watch owns the
   alerts, so one crossing pushes once.
 - **The incident's widget** works every morning with W1's feed and a 7:00 schedule, no helper.
+- **Every few hours, until a day (as built 2027-01-02).** The owner asked jerv for a snow widget
+  "every 6 hours through Jan 12": a watch is minutes apart for 48 hours at most and a future task
+  costs a jerv turn per run (10 runs), so jerv split it into four chat tasks and stacked refusal
+  cards. A schedule now also takes `freq: hours` with `every` (1, 2, 3, 4, 6, 8 or 12, each
+  dividing the day) and one start time, expanded to that day's times, and any freq may end on
+  `until`, a local `YYYY-MM-DD` at most 366 days ahead; past its last day `next_run_at` is null
+  and the row says so. After outside text `widget schedule` no longer refuses: it posts one
+  `widget_schedule_ask` card with the schedule's words and an Allow that sends that stored
+  schedule through the owner's `PUT`, so the owner's tap, not the page, sets it. The Tasks
+  sheet's editor gains *Every few hours* (a spacing, a *Starting* time) and *Until*. A turn that
+  hits one future-task limit again shows its refusal card once (`ToolContext.refusals_shown`).
 
 ## 3. The helper's first job: research (W2 and W3)
 

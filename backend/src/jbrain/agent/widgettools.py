@@ -138,6 +138,8 @@ log = structlog.get_logger()
 APPROVAL_VIEW: Final = "widget_approval"
 CARD_VIEW: Final = "widget_card"
 RECEIPT_VIEW: Final = "watch_receipt"
+# The one-tap ask for a schedule Dave set after outside text (agent/WidgetScheduleAsk.tsx).
+SCHEDULE_ASK_VIEW: Final = "widget_schedule_ask"
 PROVENANCE_WIDGET: Final = "widget"
 _STDERR_TAIL = 600
 # A Python warning as the interpreter prints it (`<string>:46: DeprecationWarning: ...`), followed
@@ -1086,6 +1088,22 @@ def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload |
     )
 
 
+def schedule_ask_view(widget: Widget, schedule: widgetschedule.Schedule) -> ViewPayload:
+    """The owner's one tap for a schedule asked after outside text: its words, and the stored
+    form the card sends back through the owner's own schedule route."""
+    return ViewPayload(
+        view=SCHEDULE_ASK_VIEW,
+        data={
+            "widget_id": widget.id,
+            "session_id": widget.session_id,
+            "name": widget.name,
+            "title": widget.shown_title,
+            "words": schedule.words(),
+            "schedule": schedule.stored(),
+        },
+    )
+
+
 def receipt_view(
     watch: Watch, widget: Widget, *, now: datetime, reason: str = "", outside: str = ""
 ) -> ViewPayload:
@@ -1690,18 +1708,18 @@ def build_widget_handlers(
             await repo.set_schedule(scoped, session_id, widget.id, None, now=utcnow())
             return ToolOutput(f"{widget.name} no longer runs on a schedule.", result_brief="off")
         try:
-            schedule = widgetschedule.parse(arguments, ctx.timezone)
+            schedule = widgetschedule.parse(arguments, ctx.timezone, now=utcnow())
         except widgetschedule.ScheduleError as exc:
             return ToolOutput(f"Didn't schedule {widget.name}: {exc}", result_brief="refused")
         if not may_save(ctx):
             # Each run fetches the owner's approved feeds: a page read this turn must not be
-            # what sets how often.
+            # what sets how often, so the owner sets it with one tap on the words it will keep.
             return ToolOutput(
-                f"Didn't schedule {widget.name}: only the owner's own turn sets a schedule,"
-                " before anything outside was read (a fetch, a search, a widget run or list)."
-                " If the owner asked for it, tell them it takes on their next message: call"
-                " widget schedule first in that turn.",
-                result_brief="refused",
+                f"Asked the owner to run {widget.name} {schedule.words()}: the card shows"
+                " exactly that, and it starts once they tap Allow (it came after outside text"
+                " this turn). Tell them it's waiting on that one tap.",
+                view=schedule_ask_view(widget, schedule),
+                result_brief="asked",
             )
         done = await repo.set_schedule(scoped, session_id, widget.id, schedule, now=utcnow())
         if done is None:

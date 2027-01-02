@@ -997,6 +997,29 @@ def test_the_owners_put_sets_a_schedule_in_his_zone_and_delete_clears_it(
     assert client.delete(f"{_card()}/schedule").status_code == 404
 
 
+def test_the_owners_put_sets_every_few_hours_until_a_day_and_refuses_a_passed_one(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    client.app.state.settings_store = _Zone("America/New_York")  # type: ignore[attr-defined]
+    last = (datetime.now(UTC) + timedelta(days=10)).date().isoformat()
+    body = {"freq": "hours", "every": 6, "times": ["03:00"], "until": last}
+    got = client.put(f"{_card()}/schedule", json=body)
+    assert got.status_code == 200, got.text
+    line = got.json()["schedule"]
+    assert line["words"].startswith("every 6 hours from 3:00 AM until ")
+    assert line["every"] == 6 and line["until"] == last and line["ended"] is False
+    assert line["times"] == ["03:00"] and line["next_run_at"] is not None
+    passed = {**body, "until": "2020-01-01"}
+    refused = client.put(f"{_card()}/schedule", json=passed)
+    assert refused.status_code == 422 and "already passed" in refused.json()["detail"]
+    odd = client.put(f"{_card()}/schedule", json={**body, "every": 5})
+    assert odd.status_code == 422 and "hours apart" in odd.json()["detail"]
+
+
 def test_update_now_is_the_owners_and_says_why_not(
     client: TestClient,  # noqa: F811
     repo: FakeAuthRepo,  # noqa: F811

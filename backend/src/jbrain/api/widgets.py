@@ -220,6 +220,9 @@ class ScheduleLine(BaseModel):
     freq: str
     times: list[str]
     days: list[int]
+    every: int = 0
+    until: str | None = None
+    ended: bool = False
     tz: str
     next_run_at: str | None = None
     failures: int = 0
@@ -234,6 +237,9 @@ class ScheduleLine(BaseModel):
             freq=spec.freq,
             times=list(spec.times),
             days=list(spec.days),
+            every=spec.every,
+            until=spec.until,
+            ended=spec.ended(datetime.now(UTC)),
             tz=spec.tz,
             next_run_at=w.next_run_at.isoformat() if w.next_run_at else None,
             failures=w.schedule_failures,
@@ -492,6 +498,9 @@ class ScheduleIn(BaseModel):
         min_length=1, max_length=widgetschedule.MAX_TIMES
     )
     days: list[int] = Field(default_factory=list, max_length=7)
+    # For freq "hours": how many hours apart. Any freq may end on `until`, a local YYYY-MM-DD.
+    every: int = 0
+    until: str | None = Field(default=None, max_length=10)
 
 
 @cards.put("/{widget_id}/schedule")
@@ -503,7 +512,9 @@ async def set_schedule(
     scoped, widget = await _card(request, principal, widget_id)
     store = getattr(request.app.state, "settings_store", None)
     try:
-        spec = widgetschedule.parse(body.model_dump(), await owner_zone(store, scoped))
+        spec = widgetschedule.parse(
+            body.model_dump(), await owner_zone(store, scoped), now=datetime.now(UTC)
+        )
         done = await _repo(request).set_schedule(
             scoped, widget.session_id, widget.id, spec, now=datetime.now(UTC)
         )

@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2027-01-01
+> **Status:** Living · **Last verified:** 2027-01-02
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -5175,7 +5175,8 @@ pending color. The server holds every limit; the UI shows its answers and sends 
     of 3 in this chat*, *50 of 50 set*, *One waits for you*, *Under 15 min*, *Under an hour*,
     *Past a year*), a sentence with the way forward, then **See this chat's 3** (opens Settings)
     and an amber **Just remind me Thu**, which sends the owner's ask for a plain reminder as the
-    next message (only on the chat's last, settled turn).
+    next message (only on the chat's last, settled turn). One turn shows one refusal card per
+    limit: a second booking refused for the same limit carries no card.
   - Share pages withhold the card.
 - **The divider** above a future task's own turn: *Future task ran · 9:00 AM · title*, the plan
   divider's centered label with amber rules and amber words and no glyph (`.fb-future-task-ran`),
@@ -5285,6 +5286,16 @@ airspace-sweep* (`.pc-receipt`); one it couldn't read (offline, the box restarti
 *Couldn't read where the airspace-sweep watch stands.* with a 44px **Try again**. Share
 pages withhold it. The turn a wake started has the hairline *Watch woke Dave · N100DZ 4.1 nm from
 the pad* (`fb-watch-woke`, `--steel-text`) above it (`woken-turn.png`).
+
+### `widget_schedule_ask` tool-view (plan: `docs/plans/WIDGET_HELPERS_PLAN.md` §2)
+
+The card `widget schedule` leaves when jerv set a schedule after reading outside text
+(`agent/WidgetScheduleAsk.tsx`, `.wsa-*` on the `.pc-receipt` line): *Run **Boone Snow Watch**
+every 6 hours from 3:00 AM until Tue, Jan 12?*, a small line saying each run fetches its allowed
+sources with no Jerv turn and why it waits, then **Allow** (green) and **Don't**. Allow sends the
+card's own stored schedule through the owner's schedule route and folds to *Boone Snow Watch runs
+every 6 hours…*; Don't folds to *… stays off a schedule*; a refusal shows the box's words above
+the buttons and keeps them. Share pages withhold the card.
 
 ### `widget_library_save` tool-view and the widget library (plan: `docs/plans/WIDGETS_PLAN.md` §7b — binding mock: `docs/mocks/widgets/library.html`, the owner's pick Library B, without its Add buttons or C sheet)
 
