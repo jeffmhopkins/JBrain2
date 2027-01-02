@@ -357,6 +357,7 @@ test("a pickaxe's table the game didn't place is tried again a step aside, a few
   const kit = () => obs({ inv: { stick: 2, crafting_table: 1, oak_planks: 4 }, home: { bed: HOME.bed } });
   let s = r.decide(kit(), st);
   assert.deepEqual([s.verb, s.args, s.wood], ["place", { block: "crafting_table", at: "ahead" }, true]);
+  assert.equal(r.TABLE_ASIDES, 2);
   for (let i = 1; i <= r.TABLE_ASIDES; i++) {
     r.learn(s, { status: "failed", why: "the game didn't place it" }, st);
     assert.equal(st.fails, 0);
