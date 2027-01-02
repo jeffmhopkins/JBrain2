@@ -531,6 +531,17 @@ test("a walk that failed well on its way is sent again with no fault, a few time
   assert.equal(many.fails, 1);
   r.learn(walk, { status: "done", outcome: "arrived", at: { x: 100.5, y: 100, z: 200.5 } }, many);
   assert.equal(many.crawls, 0);
+  // An interrupted walk goes by its own count, and a tagged one keeps its own handling.
+  const cut = state();
+  r.learn(walk, { status: "failed", outcome: "interrupted: a creeper, fleeing", at: { x: 104, y: 84, z: 200 } }, cut);
+  assert.deepEqual([cut.crawls ?? 0, cut.interrupts], [0, 1]);
+  const legs = state();
+  const leg = { ...r.step("go_to", { x: 100.5, y: 100, z: 200.5 }, { roam: true }), from: { x: 110, y: 70, z: 200 } };
+  r.learn(leg, { status: "failed", outcome: "stuck", at: { x: 104, y: 84, z: 200 } }, legs);
+  const plain = state();
+  r.learn(leg, { status: "failed", outcome: "stuck", at: { x: 110, y: 70, z: 200 } }, plain);
+  assert.equal(legs.fails, 0);
+  assert.deepEqual([legs.sheep_heading, plain.sheep_heading], [1, 1]);
 });
 
 test("a rest eats first when it is too hungry to heal, and none without food", () => {

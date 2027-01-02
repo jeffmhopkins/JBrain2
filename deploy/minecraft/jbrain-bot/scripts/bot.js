@@ -542,7 +542,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     const idAt = (l) => b.dimension.getBlock(l)?.typeId;
     const spot = { ...at, dim: b.dimension.id };
     const mayPlace = protect.loaded && R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
-    if (!plainSlot(b) || !mayPlace || !R.passable(idAt({ ...at, y: at.y + 2 })) || R.passable(idAt({ ...at, y: at.y - 1 }))) return "stuck";
+    if (!towerSlot(b) || !mayPlace || !R.passable(idAt(at)) || R.isHazard(idAt(at)) || !R.passable(idAt({ ...at, y: at.y + 2 })) || R.passable(idAt({ ...at, y: at.y - 1 }))) return "stuck";
     b.stopMoving();
     s.up.pillar = { ...at, at: tick, jumpAt: -Infinity };
     return null;
@@ -558,7 +558,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     }
     if (tick - pl.at > R.PILLAR_TICKS) return "stuck";
     if (pos.y >= pl.y + R.PILLAR_RISE) {
-      const slot = plainSlot(b);
+      const slot = towerSlot(b);
       if (!slot) return "stuck";
       toHotbar(b, slot.slot);
       b.useItemInSlotOnBlock(b.selectedSlotIndex, { x: pl.x, y: pl.y - 1, z: pl.z }, Direction.Up);
@@ -1289,6 +1289,16 @@ const wallRecord = () => {
 // Cobblestone first: the rest of FILL is natural ground, which a climb or a collect may dig.
 const plainSlot = (b) =>
   slots(b).find((it) => it.typeId === "minecraft:cobblestone") ?? slots(b).find((it) => R.FILL.has(it.typeId.replace(/^minecraft:/, "")));
+
+// A plain block to tower on, with R.TOWER_KEEP kept back for the kit (a stone pickaxe's
+// cobblestone, a hole's cover).
+const towerSlot = (b) => {
+  const slot = plainSlot(b);
+  if (!slot) return undefined;
+  const kind = slot.typeId;
+  const have = slots(b).reduce((n, it) => n + (it.typeId === kind ? it.amount : 0), 0);
+  return have > R.TOWER_KEEP ? slot : undefined;
+};
 
 /** The wall record for the bed `bed` in the bot's dimension, or undefined. */
 const wallOf = (b, bed) => {

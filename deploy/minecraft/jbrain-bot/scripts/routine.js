@@ -1040,12 +1040,17 @@ export const learn = (s, answer, st) => {
   const outcome = String(answer.outcome || answer.why || "");
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
-  // A walk that failed well on its way (a stair dug part way up, trial 66) is sent again,
-  // no fault, a few times: three such tries stopped a bot climbing home from a mine.
-  if (s.verb === "go_to" && status !== "done" && !outcome.startsWith("busy with") && gained(s, answer) >= WALK_GAIN && (st.crawls ?? 0) < CRAWLS_MAX) {
-    st.crawls = (st.crawls ?? 0) + 1;
-    return;
-  }
+  // A walk that failed well on its way (a stair dug part way up, trial 66) is no fault, a
+  // few times running: three such tries stopped a bot climbing home from a mine. Only the
+  // fault is skipped; a tagged walk's own handling (a leg's turn, a rest) still runs.
+  const crawl =
+    s.verb === "go_to" &&
+    status !== "done" &&
+    !outcome.startsWith("busy with") &&
+    !outcome.startsWith("interrupted:") &&
+    gained(s, answer) >= WALK_GAIN &&
+    (st.crawls ?? 0) < CRAWLS_MAX;
+  if (crawl) st.crawls = (st.crawls ?? 0) + 1;
   if (s.verb === "go_to" && status === "done") st.crawls = 0;
   st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
   // Out of a cave by the walk home, whose end has home's height: climbs allowed, as the
@@ -1321,7 +1326,7 @@ export const learn = (s, answer, st) => {
     // A walk is no progress in itself: mines that keep failing, each at its own site, or
     // a craft that fails between walks to the chest and the bed, still add up.
     if (s.verb !== "go_to") st.fails = 0;
-  } else if (!(s.verb === "mine_to" && status === "refused") && s.verb !== "withdraw") {
+  } else if (!crawl && !(s.verb === "mine_to" && status === "refused") && s.verb !== "withdraw") {
     // An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't is
     // the next kind asked for: neither is a fault.
     fail(st, outcome || status);
