@@ -1,0 +1,43 @@
+.top { display: flex; flex-direction: column; min-height: 0; background: var(--bg); position: relative; }
+.top.half { flex: 0 0 46%; border-bottom: 1px solid var(--border); }
+.top.full { flex: 1; }
+.top.dimmed { filter: brightness(.55); }
+.bottom { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pbar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--surface-composer); border-bottom: 1px solid var(--border); font-size: var(--fs-micro); color: var(--text-2); }
+.pbar .grow { flex: 1; }
+.port { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+.pib { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); }
+.pib .i { width: 15px; height: 15px; }
+.offb { min-height: 28px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border); background: transparent; color: var(--text-2); font-size: var(--fs-micro); }
+.untrusted { padding: 4px 10px; font-size: 11px; color: var(--warn-text); background: var(--amber-tint); border-bottom: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); }
+.frame { flex: 1; min-height: 0; overflow: hidden; background: #f6f7f9; }
+.frame.wide { display: flex; align-items: flex-start; justify-content: center; background: #2a2c31; padding-top: 10px; }
+.site { color: #1d2230; font-family: system-ui, sans-serif; font-size: 12px; }
+.site.wide { flex: none; width: 1280px; transform: scale(.3); transform-origin: top center; background: #f6f7f9; font-size: 22px; padding-bottom: 40px; }
+.site.wide .sgrid { grid-template-columns: repeat(4, 1fr); }
+.snav { display: flex; gap: 14px; padding: 9px 12px; background: #fff; border-bottom: 1px solid #e3e5ea; }
+.snav span { color: #6b7180; }
+.shero { padding: 12px 12px 6px; }
+.shero h3 { margin: 0 0 2px; font-size: 1.35em; }
+.shero p { color: #6b7180; }
+.sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 12px; }
+.scard { background: #fff; border: 1px solid #e3e5ea; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.scard i { font-style: normal; color: #6b7180; font-size: .9em; }
+.scard b { font-size: 1.3em; }
+.scard b.warn { color: #c2410c; }
+.sbtn2 { margin: 6px 12px; padding: 8px; border-radius: 9px; background: #4f46e5; color: #fff; text-align: center; font-weight: 600; }
+.offcard { margin: auto; max-width: 300px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 16px; }
+.offcard.compact { gap: 6px; padding: 10px; }
+.offcard p { color: var(--text-2); font-size: var(--fs-micro); line-height: 1.45; }
+.offcard .fine { color: var(--text-3); font-size: 11px; }
+.oc-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
+.ports { display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: var(--fs-micro); }
+.found { display: inline-flex; align-items: center; gap: 6px; }
+.dim2 { color: var(--text-3); }
+.host { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--amber-tint); color: var(--warn-text); }
+.peek { display: flex; align-items: center; gap: 10px; padding: 10px 12px 16px; background: var(--surface-composer); border-top: 1px solid var(--border); font-size: var(--fs-micro); color: var(--text-2); }
+.csheet { position: absolute; left: 0; right: 0; bottom: 0; top: 40%; background: var(--surface); border-radius: 18px 18px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; box-shadow: 0 -12px 30px rgba(0,0,0,.45); }
+.csheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--text-3); margin: 8px auto 0; }
+.sizes { display: flex; gap: 4px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.sizes button { min-height: 24px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 11px; }
+.sizes button.on { background: var(--surface-2); border-color: var(--border); color: var(--text); }
