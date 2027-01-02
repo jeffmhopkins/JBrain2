@@ -106,6 +106,10 @@ using `tasks/schedule.py`'s `ScheduleSpec` and `next_run_after`.
   schedule through the owner's `PUT`, so the owner's tap, not the page, sets it. The Tasks
   sheet's editor gains *Every few hours* (a spacing, a *Starting* time) and *Until*. A turn that
   hits one future-task limit again shows its refusal card once (`ToolContext.refusals_shown`).
+  After a review of the owner's snow chat: a save says `{now}` is filled each run, a repeat or
+  chain of future tasks that reruns a widget is refused and pointed at the widget schedule
+  (`futuretasktools.widget_refresh`), and the tool text adds an alert only when the owner asks,
+  at a threshold that matters to them.
 
 ## 3. The helper's first job: research (W2 and W3)
 

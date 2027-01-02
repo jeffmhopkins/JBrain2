@@ -495,3 +495,33 @@ async def test_one_turn_that_hits_one_limit_again_shows_one_card_not_several() -
     assert again.result_brief == "not booked" and "already has this turn's card" in again
     # A new turn starts over: its first refusal shows its card.
     assert _view(await _tool(repo)(_set(), _ctx()))["limit"] == "chat"
+
+
+@pytest.mark.parametrize(
+    ("text", "repeats", "refused"),
+    [
+        ("Run widget run snow-watch and report", True, True),
+        ("Refresh the snow widget, then book the next block", False, True),
+        ("widget run boone-snow, then future_task set the next one", False, True),
+        # One run that reports back stays a future task's job.
+        ("Run the snow widget once and tell Jeff what it says", False, False),
+        ("Check the renewal price", True, False),
+        ("Update the budget widget figures in my notes", True, False),
+        ("Update me on widget sales", True, False),
+        ("Rerun the snow widget and then book a follow-up", False, True),
+    ],
+)
+def test_a_widget_rerun_on_a_cadence_is_spotted(text: str, repeats: bool, refused: bool) -> None:
+    assert futuretasktools.widget_refresh(text, repeats=repeats) is refused
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_repeat_that_reruns_a_widget_is_sent_to_the_widget_schedule() -> None:
+    repo = FakeRepo()
+    out = await _tool(repo)(
+        _set(note="widget run snow-watch and say what changed", every_minutes=360, times=6),
+        _ctx(),
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "not booked" and out.view is None
+    assert "widget schedule" in out

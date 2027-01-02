@@ -12,7 +12,7 @@ NY = "America/New_York"
 def test_times_read_in_24_hour_or_am_pm_and_are_kept_sorted_and_once() -> None:
     got = parse({"freq": "daily", "times": ["5:30 pm", "07:00", "7am", "12am"]}, NY)
     assert got.times == ("00:00", "07:00", "17:30")
-    assert got.words() == "every day at 12:00 AM and 7:00 AM and 5:30 PM"
+    assert got.words() == "every day at 12:00 AM, 7:00 AM and 5:30 PM"
     assert parse({"freq": "weekdays", "times": "12pm"}, NY).times == ("12:00",)
 
 
@@ -126,3 +126,15 @@ def test_a_new_schedule_whose_last_slot_already_passed_is_refused() -> None:
     # A stored one that has ended still reads back, to say so.
     raw = {"freq": "daily", "times": ["07:00"], "days": [], "tz": NY, "until": "2027-01-02"}
     assert stored(raw) is not None
+
+
+def test_evenly_spread_daily_times_read_as_their_spacing() -> None:
+    four = parse({"freq": "daily", "times": ["03:00", "09:00", "15:00", "21:00"]}, NY)
+    assert four.words() == "every 6 hours from 3:00 AM"
+    three = parse({"freq": "daily", "times": ["00:30", "08:30", "16:30"]}, NY)
+    assert three.words() == "every 8 hours from 12:30 AM"
+    # Uneven, or only two, stay listed.
+    uneven = parse({"freq": "daily", "times": ["07:00", "12:00", "17:30"]}, NY)
+    assert uneven.words() == "every day at 7:00 AM, 12:00 PM and 5:30 PM"
+    two = parse({"freq": "daily", "times": ["07:00", "19:00"]}, NY)
+    assert two.words() == "every day at 7:00 AM and 7:00 PM"

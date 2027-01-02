@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 22
+version: 23
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -117,6 +117,9 @@ params:
         slots filled from the alert's fields, e.g. "{tail} {dist_nm} nm from the pad,
         {alt_ft} ft". The box cuts each field to letters, digits and .-_ (40 characters), and
         the line may name no site or address. Changing it needs the owner's OK like a source.
+        Add an alert only when the owner asks for one, and fire it at what matters to them (a
+        foot of new snow, a road closing), never on any small change: a schedule's 3 AM run
+        pushes too.
     alert_hold:
       type: integer
       description: >-
@@ -284,9 +287,9 @@ schedule` it: daily, weekdays or weekly on chosen days at 1 to 4 local times, or
 watch (minutes apart, 48 hours at most) and never a run of future tasks, is how a widget keeps
 itself fresh for days: one schedule, one OK, no turn of yours per run. Each run is the same as
 the owner's refresh, and its alert pushes once, never a wake (a widget with a watch leaves
-alerts to the watch); put what should reach the owner in its alert. A slot the box missed by
-over two hours is skipped. In the owner's own clean turn it takes at once; otherwise the owner
-gets one card with its words and an Allow. `widget unschedule` stops it. The widget list shows
+alerts to the watch); its alert is how a run reaches the owner, so set one only for what they
+asked to hear about. A slot the box missed by over two hours is skipped. In the owner's own
+clean turn it takes at once; otherwise the owner gets one card with its words and an Allow. `widget unschedule` stops it. The widget list shows
 each schedule.
 
 **A research helper** is for what no feed gives: the morning's analyst view, the day's top

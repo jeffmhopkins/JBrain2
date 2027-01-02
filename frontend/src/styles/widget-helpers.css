@@ -1,3 +1,32 @@
+/* The widget cards' button row (the card, its sheet, the schedule ask). A label never breaks
+   mid-word: each button is at least its words wide, with side padding, and a row too narrow for
+   them wraps whole buttons instead. */
+.wg-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wg-btn {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wg-btn.go {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.wg-btn.ask {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+
 /* A widget's research helper (docs/mocks/widget-helpers/chip-a-row.png, sheet-a-tabs.png). */
 .wg-chip.wg-hchip {
   background: var(--violet-tint);
@@ -175,4 +204,22 @@
 .wg-btn.wg-openw {
   width: 100%;
   margin-bottom: 10px;
+}
+
+/* widget_schedule_ask: the one-tap OK for a schedule jerv set after outside text. The words and
+   why wrap over the full line, the buttons under them, sharing the row. */
+.wsa-ask {
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.wsa-ask .pc-receipt-txt {
+  flex-basis: 100%;
+}
+.wsa-why {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+}
+.wsa-ask .wg-btns {
+  flex-basis: 100%;
 }

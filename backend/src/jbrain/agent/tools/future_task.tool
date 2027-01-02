@@ -1,6 +1,6 @@
 ---
 name: future_task
-version: 2
+version: 3
 permission: web
 side_effecting: true
 params:
@@ -62,7 +62,7 @@ back on this next week", "look again on Monday", or when work has to wait more t
 the owner something at a time ("remind me", "set a timer"), use reminder instead. If the
 owner wants both a ping and the work, set both. To keep a widget fresh ("rerun it every 6
 hours until the trip"), use `widget schedule`, never future tasks: one schedule, one OK, and no
-turn of yours per run.
+turn of yours per run. A repeat or chain of future tasks that reruns a widget is refused.
 
 It runs once, or repeats a few times with every_minutes and times (2 to 10 runs, an hour to 90
 days apart); fit the whole ask into one booking, since a repeat is never extended later. A

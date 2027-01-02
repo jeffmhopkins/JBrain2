@@ -6,7 +6,6 @@ import { type ReactNode, useState } from "react";
 import { api } from "../api/client";
 import { useLive } from "./WidgetCard";
 import { changeLiveWidget } from "./views/liveWidget";
-import "./widgetScheduleAsk.css";
 import type { ViewProps } from "./views/registry";
 
 interface Asked {
