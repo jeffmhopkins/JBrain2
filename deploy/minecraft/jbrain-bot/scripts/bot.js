@@ -538,13 +538,51 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   // No face any way (open cave all round, trial 66): a block jumped up onto, under its own
   // feet, as a player towers. Only with a plain block and open air over its head.
   const pillarStart = (b, pos, tick) => {
-    const at = { x: Math.floor(pos.x), y: R.feetY(pos.y), z: Math.floor(pos.z) };
-    const idAt = (l) => b.dimension.getBlock(l)?.typeId;
-    const spot = { ...at, dim: b.dimension.id };
-    const mayPlace = protect.loaded && R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
-    if (!towerSlot(b) || !mayPlace || !R.passable(idAt(at)) || R.isHazard(idAt(at)) || !R.passable(idAt({ ...at, y: at.y + 2 })) || R.passable(idAt({ ...at, y: at.y - 1 }))) return "stuck";
+    const at = towerAt(b, pos);
+    if (!at) return "stuck";
     b.stopMoving();
     s.up.pillar = { ...at, at: tick, jumpAt: -Infinity };
+    return null;
+  };
+  // Wading in shallow water at a bank 2 high (trial 67's swamp pocket): a jump does nothing
+  // in water and no step is dug by it, so a block goes in the water under its feet and the
+  // bank is a step from there. A few a walk.
+  const wadeStart = (b, pos, tick) => {
+    if ((s.wades ?? 0) >= R.WADES_MAX) return false;
+    const at = towerAt(b, pos);
+    if (!at || !R.isWet(b.dimension.getBlock(at)?.typeId)) return false;
+    b.stopMoving();
+    s.wades = (s.wades ?? 0) + 1;
+    s.wade = { ...at, at: tick, jumpAt: -Infinity };
+    return true;
+  };
+  const wadeStep = (b, pos, tick) => {
+    const w = s.wade;
+    const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+    if (!R.passable(idAt(w))) {
+      if (R.feetY(pos.y) >= w.y + 1 || tick - w.at > R.PILLAR_TICKS) Object.assign(s, { wade: null, hop: null, move: null });
+      return null;
+    }
+    if (tick - w.at > R.PILLAR_TICKS) {
+      s.wade = null;
+      return fail(b);
+    }
+    if (pos.y >= w.y + R.PILLAR_RISE) {
+      const slot = towerSlot(b);
+      if (!slot) {
+        s.wade = null;
+        return fail(b);
+      }
+      toHotbar(b, slot.slot);
+      b.useItemInSlotOnBlock(b.selectedSlotIndex, { x: w.x, y: w.y - 1, z: w.z }, Direction.Up);
+    } else if (tick - w.jumpAt >= R.PILLAR_JUMP_TICKS) {
+      w.jumpAt = tick;
+      try {
+        b.applyImpulse({ x: 0, y: R.SWIM_LIFT, z: 0 });
+      } catch {
+        b.jump();
+      }
+    }
     return null;
   };
   const pillarStep = (b, pos, tick) => {
@@ -640,8 +678,11 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
       }
       return null;
     }
+    if (s.wade) return wadeStep(b, pos, tick);
     if (s.move) {
-      const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...lookAhead(b, s.hop.to) });
+      const look = lookAhead(b, s.hop.to);
+      const d = R.directStep(s.move, { pos, tick, inWater: Boolean(b.isInWater), ...look });
+      if (d.act === "jump" && b.isInWater && look.ahead.wall && !look.deepHere && wadeStart(b, pos, tick)) return null;
       if (d.act === "fail" && d.why === "drop" && s.turn !== -1 && goDown(b, tick)) return null;
       if (d.act === "fail") return fail(b);
       s.move = d.walk;
@@ -1298,6 +1339,19 @@ const towerSlot = (b) => {
   const kind = slot.typeId;
   const have = slots(b).reduce((n, it) => n + (it.typeId === kind ? it.amount : 0), 0);
   return have > R.TOWER_KEEP ? slot : undefined;
+};
+
+/** The block at the bot's feet a block may be placed in, to stand on (a tower's step): a
+ * plain block to spare, the points loaded and it not protected, open to place in and no
+ * hazard, open air over its head, and solid under it. Else undefined. */
+const towerAt = (b, pos) => {
+  const at = { x: Math.floor(pos.x), y: R.feetY(pos.y), z: Math.floor(pos.z) };
+  const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+  const spot = { ...at, dim: b.dimension.id };
+  const mayPlace = protect.loaded && R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
+  if (!towerSlot(b) || !mayPlace || !R.passable(idAt(at)) || R.isHazard(idAt(at))) return undefined;
+  if (!R.passable(idAt({ ...at, y: at.y + 2 })) || R.passable(idAt({ ...at, y: at.y - 1 }))) return undefined;
+  return at;
 };
 
 /** The wall record for the bed `bed` in the bot's dimension, or undefined. */

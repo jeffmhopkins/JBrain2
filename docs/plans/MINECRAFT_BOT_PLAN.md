@@ -1534,6 +1534,13 @@ sleep in a bed at all.
     times running at most), and a stair up with no wall to dig into any way towers up
     on blocks under its own feet, as a player does. Checked live in that cave: 16 up to
     its home in one walk.
+    Trial 67 (seed 763928581) died three times over two nights by a lake full of
+    drowned, its hole spots refused by caves and water, and lost its wool with each
+    death. On day three it made its bed, but its home stood by a swamp: all five mine
+    sites met water. Then it stood stuck in a pocket of water one deep, under a bank two
+    high: in water a jump does nothing, and no step is dug by water. Wading at such a
+    bank, it now places a block under its own feet in the water (three a walk at most,
+    with four kept back) and steps out from there. Checked live in that pocket.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
