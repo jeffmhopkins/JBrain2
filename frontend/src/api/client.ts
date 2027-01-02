@@ -6046,13 +6046,13 @@ export function setFaviconSource(source: ((host: string) => string) | null): voi
   faviconSource = source;
 }
 
-// A chat reply's YouTube link card reads its title and thumbnail through the owner's on-box
-// routes. A share page has no owner session, so it turns these off and its cards stay plain
-// (still playable on tap) instead of failing a request per card.
-let youtubeLookups = true;
+// A chat reply's YouTube and X link cards read their data through the owner's on-box routes.
+// A share page has no owner session, so it turns these off and its cards stay plain (still
+// playable on tap) instead of failing a request per card.
+let linkCardLookups = true;
 
-export function setYouTubeLookups(on: boolean): void {
-  youtubeLookups = on;
+export function setLinkCardLookups(on: boolean): void {
+  linkCardLookups = on;
 }
 
 export interface YouTubeMeta {
@@ -6066,7 +6066,7 @@ const youtubeMetaCache = new Map<string, Promise<YouTubeMeta | null>>();
  * (lookups off, a private or not-yet-public video, the box offline). A miss is asked once
  * per page load, a failure again when a card next mounts; bypasses `request` so a miss never reads as a lost session. */
 export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
-  if (!youtubeLookups) return Promise.resolve(null);
+  if (!linkCardLookups) return Promise.resolve(null);
   let hit = youtubeMetaCache.get(id);
   if (!hit) {
     hit = getTransport()
@@ -6088,9 +6088,40 @@ export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
   return hit;
 }
 
+export interface XPostMeta {
+  author: string;
+  handle: string;
+  text: string;
+  media: boolean;
+}
+
+const xPostMetaCache = new Map<string, Promise<XPostMeta | null>>();
+
+/** The author and words of an X post for its card, or null when there's none to show
+ * (lookups off, a deleted or protected post, the box offline). Cached like `youtubeMeta`. */
+export function xPostMeta(id: string): Promise<XPostMeta | null> {
+  if (!linkCardLookups) return Promise.resolve(null);
+  let hit = xPostMetaCache.get(id);
+  if (!hit) {
+    hit = getTransport()
+      .then((t) => t(`/api/agent/x/${encodeURIComponent(id)}`, { credentials: "same-origin" }))
+      .then((r) => {
+        if (r.ok) return r.json() as Promise<XPostMeta>;
+        if (r.status !== 404) xPostMetaCache.delete(id);
+        return null;
+      })
+      .catch(() => {
+        xPostMetaCache.delete(id);
+        return null;
+      });
+    xPostMetaCache.set(id, hit);
+  }
+  return hit;
+}
+
 /** The on-box thumbnail for a video's link card, or null when lookups are off. */
 export function youtubeThumbUrl(id: string): string | null {
-  return youtubeLookups ? `/api/agent/youtube/${encodeURIComponent(id)}/thumbnail` : null;
+  return linkCardLookups ? `/api/agent/youtube/${encodeURIComponent(id)}/thumbnail` : null;
 }
 
 /** A small WebP of a generated image for the gallery grid; the lightbox and the

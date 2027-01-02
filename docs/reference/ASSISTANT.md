@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2027-01-01
+> **Status:** Living · **Last verified:** 2027-01-02
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -2309,6 +2309,28 @@ any link. Only a JPEG is served back as a thumbnail. Cards are off on an untrust
 playable on tap), since its viewer holds no owner session. Bare URLs in rendered markdown
 are links too (through `safeHref`, with the host chip on an untrusted surface); square
 brackets end one, so a `[^n]` or `[=n]` glued onto it stays a marker.
+
+**The chat's X post cards — the same bounded exception, opt-in per link.** The owner wants
+some X links just linked and others shown (owner 2027-01-02: "Sometimes I'd want to show an
+x.com link just as a link, and other times I'd want it to actually show me the video"), so
+an x.com or twitter.com status link is a plain link unless the reply writes it with
+markdown's embed mark, `![label](https://x.com/…/status/<id>)`; jerv's prompt says to use it
+only when the owner asked to see the post or showing it is the point (`agent-jerv-v141`). The
+mark is dropped from the text, which shows the ordinary link, and a card sits under the
+paragraph or list item, once per post per message (`agent/xpost.ts`, `agent/XPostCard.tsx`).
+At rest the card is built only from `GET /api/agent/x/{id}` (name, handle, the post's words,
+and whether it carries a photo or video), owner-gated, fetched on-box by `web/x_card.py` from
+X's fixed oEmbed host (`publish.x.com`, asked about `x.com/i/status/<id>`, never a host the
+text names) and cached six hours, misses included (an outage is a 503 and is not cached).
+The id must be an all-digit snowflake (at most 19 digits) before anything leaves the box.
+X's oEmbed gives no thumbnail, so the card at rest is text. A tap swaps in X's own embedded
+post from `platform.twitter.com/embed/Tweet.html` (`dnt=true`, the app's light or dark
+theme), where its video plays; the frame takes the height X's embed posts back, and only
+from its own frame. Unlike YouTube, X has no cookieless host, so the tap is the moment X's
+scripts and cookies load, inside their own origin. A deleted or protected post, or one X
+won't embed, keeps its link. One player plays at a time across YouTube and X cards
+(`agent/playOne.ts`). Cards are off on an untrusted surface and a share page shows them
+plain, as for YouTube (`setLinkCardLookups`).
 
 ### Past chats
 
