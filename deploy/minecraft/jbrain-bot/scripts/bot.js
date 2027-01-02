@@ -2517,7 +2517,7 @@ const shearTask = (b, tick) => {
     const far = found.some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)));
     // Nor are lambs, named or tamed ones: only a shorn sheep grows wool back soon, and a
     // wild world has none (trial 68 waited a whole afternoon among lambs).
-    const shorn = found.some((e) => alive(e) && free(e) && R.shearRefusal(sheepFacts(e)) === R.SHORN);
+    const shorn = found.some((e) => alive(e) && free(e) && !shunned(e, tick) && R.shearRefusal(sheepFacts(e)) === R.SHORN);
     const why = far ? ": the ones near can't be reached" : shorn ? "" : ": none near will grow wool soon";
     return { fail: `no sheep the bot may shear within ${R.SHEEP_SIGHT} blocks${why}` };
   }
