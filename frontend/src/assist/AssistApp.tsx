@@ -384,6 +384,10 @@ export function AssistApp(): ReactNode {
     // Also on the root for Mark up, which is portalled out of the sheet to the body.
     root.setProperty("--assist-top", `${barHeight("top")}px`);
     root.setProperty("--assist-corner", `${screenCorner()}px`);
+    // The glow frames the phone's screen, not the page: the keyboard shortens the page, and a
+    // frame that shrank with it curved its bottom corners in over the app above the keyboard
+    // (owner, 2027-01-02). Kept the screen's height, it runs on down behind the keyboard instead.
+    root.setProperty("--assist-screen-h", `${window.screen.height}px`);
   }, []);
   useEffect(
     () => () => {
