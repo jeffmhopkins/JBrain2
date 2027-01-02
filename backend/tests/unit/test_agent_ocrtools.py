@@ -160,3 +160,32 @@ async def test_a_decode_failure_degrades_to_an_actionable_message() -> None:
 
     out = await _tool(_Boom(), blobs, atts)({"source_attachment_id": ATT}, CTX)
     assert "couldn't read that file" in out and ("corrupt" in out or "password" in out)
+
+
+async def test_a_pdf_with_its_own_text_is_sent_to_read_pdf() -> None:
+    # A 340-page book went through OCR at two seconds a page (owner, 2027-01-02).
+    doc = pymupdf.open()
+    for text in ("chapter one", "chapter two"):
+        doc.new_page().insert_text((72, 72), text)
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(doc.tobytes())
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="book.pdf")
+    rapid = FakeRapid(OcrResult("never read", 0.9))
+    out = await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX)
+    assert "read_pdf" in str(out) and f"source_attachment_id={ATT}" in str(out)
+    assert rapid.calls == 0
+
+
+async def test_a_scan_past_the_page_cap_says_where_it_stopped(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from jbrain.agent import ocrtools
+
+    doc = pymupdf.open()
+    for _ in range(3):
+        doc.new_page()
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(doc.tobytes())
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="scan.pdf")
+    monkeypatch.setattr(ocrtools, "pdf_page_images", lambda data: [b"p1", b"p2"])
+    rapid = FakeRapid(OcrResult("scanned words", 0.9))
+    out = await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX)
+    assert "[read pages 1-2 of 3; the rest were not read]" in str(out)

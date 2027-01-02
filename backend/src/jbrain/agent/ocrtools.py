@@ -12,11 +12,12 @@ knowledge-base data and surfaces no card — jerv reports the text in its answer
 import asyncio
 import uuid
 
+import pymupdf
 import structlog
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.ingest.imageprep import pdf_page_images
+from jbrain.ingest.imageprep import MAX_PDF_PAGES, pdf_page_images
 from jbrain.storage import BlobStore
 from jbrain.vision import OcrServiceError, RapidOcrClient
 
@@ -63,6 +64,15 @@ def build_ocr_handlers(
             data = await blobs.get(info.sha256)
         except FileNotFoundError:
             return "That file is no longer available."
+        if is_pdf and await asyncio.to_thread(_has_own_text, data):
+            # A PDF that carries its text is read exactly and at once; OCR drew and transcribed
+            # a 340-page book at two seconds a page and stopped at page 200 (owner, 2027-01-02).
+            return ToolOutput(
+                f'"{info.filename}" carries its own text, so read it with read_pdf'
+                f" (source_attachment_id={attachment_id}): exact, and at once. ocr is for"
+                " pictures and scanned pages.",
+                result_brief="has its own text",
+            )
         try:
             text = (
                 await _ocr_pdf(rapidocr, data)
@@ -93,12 +103,38 @@ def build_ocr_handlers(
     return {"ocr": ocr_tool}
 
 
+def _has_own_text(data: bytes) -> bool:
+    """Whether every page of the PDF carries text of its own. An unreadable file says no, and
+    the OCR path gives its own answer for it."""
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            count = doc.page_count
+            return count > 0 and all(
+                doc.load_page(i).get_text("text").strip()  # type: ignore[no-untyped-call]
+                for i in range(min(count, MAX_PDF_PAGES))
+            )
+    except Exception:  # noqa: BLE001 - a broken file is the OCR path's to report
+        return False
+
+
+def _page_count(data: bytes) -> int:
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            return int(doc.page_count)
+    except Exception:  # noqa: BLE001 - counted only to say where a read stopped
+        return 0
+
+
 async def _ocr_pdf(rapidocr: RapidOcrClient, data: bytes) -> str:
-    """OCR a PDF page by page, each page anchored, so a multi-page scan reads in order."""
+    """OCR a PDF page by page, each page anchored, so a multi-page scan reads in order. A file
+    past the rasterizer's page cap says where it stopped, so the rest is not taken as read."""
     images = await asyncio.to_thread(pdf_page_images, data)
     parts: list[str] = []
     for number, png in enumerate(images, start=1):
         page = (await rapidocr.ocr(png, "image/png")).text.strip()
         if page:
             parts.append(f"[page {number}]\n{page}")
+    total = await asyncio.to_thread(_page_count, data)
+    if parts and total > len(images):
+        parts.append(f"[read pages 1-{len(images)} of {total}; the rest were not read]")
     return "\n\n".join(parts)

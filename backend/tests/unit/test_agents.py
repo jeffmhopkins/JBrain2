@@ -178,6 +178,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "canvas",
             "crop_regions",
             "ocr",
+            "read_pdf",
             "read_artifact",
             "name_artifact",
             "find_artifacts",
@@ -922,9 +923,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v137: songs that follow one another go in video_assets more_audio.
         # v139: a video to check goes to a reviewer, which watches it.
         # v140: a web cite copies the marker its result names, never counts sources.
+        # v141: a PDF's own text is read with read_pdf; ocr is for pictures and scans.
         "jerv": (
-            "agent-jerv-v140",
-            "08c767b1865196b759abed123ab99a9d072869fd3cf383583667c1171f7a3173",
+            "agent-jerv-v141",
+            "38c4ec6d674020278eb5b1b8876f38587e2f3b41a90ff40908145d437e1d54e0",
         ),
         "archivist": (
             "agent-archivist-v16",

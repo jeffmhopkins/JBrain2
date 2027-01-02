@@ -16,12 +16,17 @@ from jbrain.agent.attachment_content import (
     MAX_IMAGES_PER_TURN,
     MAX_PDF_PAGE_PIXELS,
     MAX_PDF_PAGES,
+    MAX_PDF_TEXT_CHARS,
+    PDF_CHARS_PER_TOKEN,
     SHELF_NOTE_MAX,
     build_attachment_content,
     carry_forward_content,
+    page_ranges,
+    pdf_text_budget,
     shelf_note,
 )
 from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.chat_replay import MAX_WIRE_CHARS
 from jbrain.db.session import SessionContext
 
 CTX = SessionContext(principal_id="p", principal_kind="owner")
@@ -346,15 +351,89 @@ async def test_image_cap_holds_across_pdf_pages() -> None:
     assert len(images) <= MAX_IMAGES_PER_TURN
 
 
-async def test_pdf_page_cap_truncates_and_notes_it() -> None:
+async def test_pdf_past_its_budget_names_the_pages_not_read() -> None:
     repo, blobs = FakeRepo(), FakeBlobs()
     extra = MAX_PDF_PAGES + 3
     blobs.put("big", make_pdf(*[f"page {i}" for i in range(extra)]))
     aid = repo.add("application/pdf", "big", filename="big.pdf")
     images, text = await _build(repo, blobs, [aid])
-    # At most MAX_PDF_PAGES rendered images, with a truncation note in the text.
+    # No window known: the pictured pages and their text, as before, and the way to read on.
     assert len(images) == MAX_PDF_PAGES
-    assert f"first {MAX_PDF_PAGES} of {extra} pages" in text
+    assert f"pages 1-{MAX_PDF_PAGES} of {extra}" in text
+    assert f"Pages {MAX_PDF_PAGES + 1}-{extra} are NOT read yet" in text
+    assert f"read_pdf with source_attachment_id={aid} and first_page={MAX_PDF_PAGES + 1}" in text
+    assert f"page {MAX_PDF_PAGES + 1}]" not in text
+
+
+async def test_a_whole_book_comes_in_when_the_window_has_room() -> None:
+    # The owner's 340-page book reached jerv as its first ten pages on a 1M window.
+    repo, blobs = FakeRepo(), FakeBlobs()
+    pages = 340
+    blobs.put("book", make_pdf(*[f"line of page {i + 1}" for i in range(pages)]))
+    aid = repo.add("application/pdf", "book", filename="book.pdf")
+    content = await build_attachment_content(
+        repo,  # type: ignore[arg-type]
+        blobs,  # type: ignore[arg-type]
+        CTX,
+        [aid],
+        pdf_text_chars=pdf_text_budget(1_000_000, 67_000),
+    )
+    text = content.extra_text
+    assert len(content.images) == MAX_PDF_PAGES  # still only the first pages as pictures
+    assert "[book.pdf, page 340]:\nline of page 340" in text
+    assert f"the text of all {pages} pages is above" in text
+    assert "NOT read yet" not in text
+
+
+async def test_the_budget_stops_mid_book_and_is_shared_by_the_turns_pdfs() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    body = "x" * 100
+    blobs.put("a", make_pdf(*[body] * 30))
+    blobs.put("b", make_pdf(*[body] * 30))
+    a = repo.add("application/pdf", "a", filename="a.pdf")
+    b = repo.add("application/pdf", "b", filename="b.pdf")
+    content = await build_attachment_content(
+        repo,  # type: ignore[arg-type]
+        blobs,  # type: ignore[arg-type]
+        CTX,
+        [a, b],
+        pdf_text_chars=2_000,
+    )
+    text = content.extra_text
+    # a.pdf takes 20 pages of the 2,000 characters; b.pdf gets only its pictured pages.
+    assert "[a.pdf, id a1]: the text above is pages 1-20 of 30" in text
+    assert "[b.pdf, id a2]: the text above is pages 1-10 of 30" in text
+
+
+async def test_pages_with_no_text_are_named_for_ocr() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    blobs.put("scan", make_pdf("typed", None, None, "typed", None))
+    aid = repo.add("application/pdf", "scan", filename="mixed.pdf")
+    _images, text = await _build(repo, blobs, [aid])
+    assert "[mixed.pdf]: pages 2-3, 5 carry no text of their own" in text
+    assert "ocr reads those" in text
+
+
+def test_pdf_text_budget_sizes_to_the_window() -> None:
+    assert pdf_text_budget(None, 0) == 0
+    # Half a 1M window, in characters, capped under the replay record's ceiling.
+    assert pdf_text_budget(1_000_000, 67_000) == MAX_PDF_TEXT_CHARS
+    # A 32k window already half full has no room past its headroom.
+    assert pdf_text_budget(32_768, 16_000) == 0
+    # A 128k window: half of it, in characters.
+    assert pdf_text_budget(131_072, 0) == int(65_536 * PDF_CHARS_PER_TOKEN)
+    # What the chat fills comes off first.
+    assert pdf_text_budget(131_072, 80_000) == int((131_072 - 80_000 - 32_768) * 3.5)
+
+
+def test_one_pdf_read_stays_under_the_replay_record_ceiling() -> None:
+    # A turn whose record passes MAX_WIRE_CHARS replays from its prose, losing the book.
+    assert MAX_PDF_TEXT_CHARS < MAX_WIRE_CHARS // 1.5
+
+
+def test_page_ranges_fold_runs() -> None:
+    assert page_ranges([1, 2, 3, 5, 7, 8]) == "1-3, 5, 7-8"
+    assert page_ranges([4]) == "4"
 
 
 async def test_empty_attachment_ids_returns_empty() -> None:

@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2027-01-01
+> **Status:** Living · **Last verified:** 2027-01-02
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -1777,9 +1777,23 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reads the **exact text** out of an attached image or PDF via the on-box RapidOCR sidecar — no
   vision model, no interpretation, no model swap, so it never invents or paraphrases text the way
   a model reading can. jerv prefers it over `analyze_image` when it needs a
-  **hallucination-proof** transcription with no description, or the text of a **PDF** (which
-  `analyze_image` does not read; a PDF is OCR'd page by page). It reads no KB data and surfaces no
-  card — jerv reports the text directly. The same RapidOCR engine also backs the ingest OCR
+  **hallucination-proof** transcription with no description, or the text of a **scanned PDF**
+  (which `analyze_image` does not read; a scan is OCR'd page by page, and a file past the
+  rasterizer's 200-page cap says where it stopped). A PDF that carries its own text on every page
+  is not OCR'd: `ocr` answers with a pointer to `read_pdf`. It reads no KB data and surfaces no
+  card — jerv reports the text directly.
+
+  **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
+  ten pages, and jerv spent minutes OCRing the rest). The attaching turn shows the first
+  `MAX_PDF_PAGES` (10) pages as pictures, and the PDF's text as far as the turn's window has room
+  for (`attachment_content.pdf_text_budget`: half the window, less what the chat already fills and
+  a 32k headroom, at 3.5 characters a token, capped at `MAX_PDF_TEXT_CHARS` so the turn's replay
+  record stays under `chat_replay.MAX_WIRE_CHARS`). A whole book goes in on a 1M window; a small
+  model gets its first pages. Whatever is left is named in a note with the call that reads on.
+  **`read_pdf`** reads an attached PDF's text by page range (`first_page`, `last_page`), as much
+  per call as the room left in the turn's context (`ToolContext.context`, updated by the loop
+  after each step), and says where it stopped; pages with no text of their own are named for
+  `ocr`. The same RapidOCR engine also backs the ingest OCR
   cross-validation, the `analyze_image` text-detector gate, and the jcode sandbox's always-on
   `ocr` shell helper (bridged through the api, like `web-search`).
 

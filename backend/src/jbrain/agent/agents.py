@@ -117,6 +117,7 @@ BRAIN_MAKE_TOOLS = frozenset(
         "compare_images",
         "crop_regions",
         "ocr",
+        "read_pdf",
         # On-box FLUX.2 [klein] through ComfyUI (owner, 2026-12-28: "allow Brain to use image
         # editing and generation", to spice up its widgets).
         "generate_image",
@@ -364,6 +365,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # sidecar — the hallucination-free counterpart to analyze_image, preferred for
         # literal text (error screenshots, receipts, scanned docs) (RAPIDOCR_PLAN.md).
         "ocr",
+        # An attached PDF's own text by page range: a whole book past what the turn took in.
+        "read_pdf",
         # Grokipedia umbrella (GROKIPEDIA_TOOL_PLAN.md, TOOL_CATALOG_PLAN.md): ONE
         # `grokipedia(action=…)` tool over the five operations — search xAI's encyclopedia,
         # traverse an article by its table of contents, read a single section without loading

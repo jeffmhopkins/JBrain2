@@ -98,6 +98,7 @@ from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.agent.narrationjobs import NarrationJobs
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
+from jbrain.agent.pdfreadtools import build_pdf_read_handlers
 from jbrain.agent.pdftools import build_pdf_handlers
 from jbrain.agent.portaltools import build_portal_handlers
 from jbrain.agent.priming import persona_prompts
@@ -2275,6 +2276,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fetch_image_handlers=fetch_image_handlers,
             compare_handlers=compare_handlers,
             ocr_handlers=ocr_handlers,
+            pdf_read_handlers=build_pdf_read_handlers(
+                app.state.blob_store, app.state.turn_attachments
+            ),
             python_handlers=python_handlers,
             widget_handlers=widget_handlers,
             browse_handlers=browse_handlers,

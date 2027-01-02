@@ -70,6 +70,7 @@ from jbrain.agent.attachment_content import (
     build_attachment_content,
     carry_forward_content,
     decorated_history_text,
+    pdf_text_budget,
     shelf_history_suffix,
     shelf_note,
 )
@@ -2179,6 +2180,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         video_enabled="analyze_video" in get_agent_registry(request),
         watch_video=model_watches_video and "watch_video" in get_agent_registry(request),
         inline_video_ids=frozenset(c.info.id for c in live_clips),
+        # A PDF's own text, as much as this model's window has room for beside the chat: a
+        # whole book on a 1M window, the first pages on a small one, the rest by `read_pdf`.
+        pdf_text_chars=pdf_text_budget(context_window, session.chat_prompt),
     )
     attach_text = content.extra_text
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound

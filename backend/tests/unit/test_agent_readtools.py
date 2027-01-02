@@ -1937,10 +1937,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "a50414d2476cf207672a98b9eaeccf382c98994136883836c39a30b1064ccc4b",
         ),
+        # v3: a PDF with text of its own goes to read_pdf (owner, 2027-01-02).
         "ocr.tool": (
             "ocr",
-            2,
-            "ff7e83690ee415d541b41428f1fbf72c0c535f27059e8c0f423da6661bc01d0c",
+            3,
+            "0f8b02ac602e649aafb9e3ecec3ed22b17cb8d2e973a1dc7d533b4df4f6c63c5",
+        ),
+        # An attached PDF's own text by page range (owner, 2027-01-02).
+        "read_pdf.tool": (
+            "read_pdf",
+            1,
+            "7fa29c73fe34a33d1829b1b7726de105810931c2f348fdb9db00ea0fc663810e",
         ),
         # v4: sampled every 5 s and read from minute rollups past two days (owner 2026-12-16).
         "query_server_metrics.tool": (

@@ -37,9 +37,26 @@ _log = logging.getLogger(__name__)
 # How many attachment ids one turn may reference — a graceful cap mirrored by the
 # request validator. Keeps a turn from ballooning the context with dozens of files.
 MAX_ATTACHMENTS_PER_TURN = 10
-# Per PDF, how many pages we rasterize + extract. A long PDF is truncated (with a
-# note appended) rather than flooding the vision context.
+# Per PDF, how many pages are drawn as pictures. Their text always comes along too; the text
+# of the pages after them comes while it fits `pdf_text_chars` (owner, 2027-01-02: "with 1
+# million [context] we should be able to actually load all of this book", after a 340-page
+# book reached jerv as its first ten pages and jerv spent minutes OCRing the rest).
 MAX_PDF_PAGES = 10
+# The most pages one PDF's text is read from in a turn: a file of endless empty pages must not
+# hold the turn in a loop that the character budget never stops.
+MAX_PDF_TEXT_PAGES = 3_000
+# Prose runs nearer 4 characters a token; 3.5 is on the high side, so a book sized with it is
+# never put into a window it overflows, whatever model's tokenizer reads it.
+PDF_CHARS_PER_TOKEN = 3.5
+# A PDF's text may take at most this share of the turn's window: the chat, the tool results
+# and the answer need the rest.
+PDF_TEXT_SHARE = 0.5
+# Kept clear at the top of the window, as a replay keeps `chat_replay.FULL_HEADROOM_TOKENS`.
+PDF_HEADROOM_TOKENS = 32_768
+# One read's text, whatever the window. A turn's own messages are replayed on the next turn
+# only while its record stays under `chat_replay.MAX_WIRE_CHARS` (2M); a book past this would
+# push it over, and the follow-up would lose the book it was asked about.
+MAX_PDF_TEXT_CHARS = 1_200_000
 # The overall image cap for one turn (images from images + PDF pages combined), so a
 # handful of multi-page PDFs can't exceed what the vision model should receive.
 MAX_IMAGES_PER_TURN = 20
@@ -57,6 +74,38 @@ MAX_PDF_PAGE_PIXELS = 4_000_000
 class _Converted:
     images: list[LlmImage]
     text_blocks: list[str]
+    # The PDF text this took from the turn's `pdf_text_chars`.
+    text_chars: int = 0
+
+
+def pdf_text_budget(context_window: int | None, context_used: int | None) -> int:
+    """How many characters of PDF text a turn may take: half the window, less what the chat
+    already fills and a headroom, capped at `MAX_PDF_TEXT_CHARS`. 0 with no window known, so
+    such a caller gets only the pages drawn as pictures, as before."""
+    if not context_window:
+        return 0
+    used = max(0, context_used or 0)
+    tokens = min(context_window * PDF_TEXT_SHARE, context_window - used - PDF_HEADROOM_TOKENS)
+    return max(0, min(MAX_PDF_TEXT_CHARS, int(tokens * PDF_CHARS_PER_TOKEN)))
+
+
+def page_ranges(numbers: Sequence[int]) -> str:
+    """`1, 3-5, 9` for pages 1, 3, 4, 5 and 9, in the order given."""
+    spans: list[tuple[int, int]] = []
+    for n in numbers:
+        if spans and n == spans[-1][1] + 1:
+            spans[-1] = (spans[-1][0], n)
+        else:
+            spans.append((n, n))
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in spans)
+
+
+def textless_note(filename: str, pages: Sequence[int]) -> str:
+    """The line naming pages that carry no text of their own, which only `ocr` reads."""
+    return (
+        f"[{filename}]: page{'s' if len(pages) > 1 else ''} {page_ranges(pages)} carry no text"
+        " of their own (a scan or a picture); ocr reads those."
+    )
 
 
 def _image_block(info: AttachmentInfo, data: bytes, *, can_see_images: bool) -> _Converted:
@@ -136,32 +185,54 @@ def _media_block(info: AttachmentInfo, *, kind: str, transcribe_enabled: bool) -
     return _Converted(images=[], text_blocks=[note])
 
 
-def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Converted:
-    """Each page (up to MAX_PDF_PAGES and the remaining image budget) → a PNG image
-    for vision AND its extracted text layer. Synchronous PyMuPDF work — the caller
-    runs it via asyncio.to_thread."""
+def _pdf_block(
+    info: AttachmentInfo, data: bytes, image_budget: int, text_chars: int = 0
+) -> _Converted:
+    """The first MAX_PDF_PAGES pages (within the remaining image budget) as PNG images for
+    vision, and the PDF's own text: always for those pages, then page after page while the
+    total stays within `text_chars`. What is left unread is named with the way to read on
+    (`read_pdf`), so the model never takes the part it was given for the whole. Synchronous
+    PyMuPDF work — the caller runs it via asyncio.to_thread."""
     images: list[LlmImage] = []
     text_blocks: list[str] = []
+    textless: list[int] = []
+    used = 0
+    read_to = 0
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        page_cap = min(doc.page_count, MAX_PDF_PAGES)
-        for number in range(1, page_cap + 1):
+        total = doc.page_count
+        for number in range(1, min(total, MAX_PDF_TEXT_PAGES) + 1):
             page = doc.load_page(number - 1)
-            if len(images) < image_budget:
+            page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
+            if number > MAX_PDF_PAGES and used + len(page_text) > text_chars:
+                break
+            if number <= MAX_PDF_PAGES and len(images) < image_budget:
                 png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
-            page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
-            if page_text:
-                # The id rides the first label written, so a PDF whose first page is a
-                # scan or a cover still names it.
-                label = f"{info.filename}, page {number}" + (
-                    "" if text_blocks else f", id {info.id}"
-                )
-                text_blocks.append(f"[{label}]:\n{page_text}")
-        if doc.page_count > page_cap:
-            text_blocks.append(
-                f"[{info.filename}]: showing the first {page_cap} of {doc.page_count} pages."
-            )
-    return _Converted(images=images, text_blocks=text_blocks)
+            read_to = number
+            if not page_text:
+                textless.append(number)
+                continue
+            # The id rides the first label written, so a PDF whose first page is a scan or a
+            # cover still names it.
+            label = f"{info.filename}, page {number}" + ("" if text_blocks else f", id {info.id}")
+            text_blocks.append(f"[{label}]:\n{page_text}")
+            used += len(page_text)
+    drawn = min(total, MAX_PDF_PAGES)
+    if read_to < total:
+        text_blocks.append(
+            f"[{info.filename}, id {info.id}]: the text above is pages 1-{read_to} of {total}."
+            f" Pages {read_to + 1}-{total} are NOT read yet: call read_pdf with"
+            f" source_attachment_id={info.id} and first_page={read_to + 1} to read on, and"
+            " don't answer about those pages before you have."
+        )
+    elif total > drawn:
+        text_blocks.append(
+            f"[{info.filename}]: the text of all {total} pages is above; pages 1-{drawn} are"
+            " also shown as pictures."
+        )
+    if textless:
+        text_blocks.append(textless_note(info.filename, textless))
+    return _Converted(images=images, text_blocks=text_blocks, text_chars=used)
 
 
 def _page_matrix(page: pymupdf.Page) -> pymupdf.Matrix:
@@ -189,6 +260,7 @@ def _convert_one(
     can_see_images: bool,
     video_enabled: bool = False,
     watch_video: bool = False,
+    pdf_text_chars: int = 0,
 ) -> _Converted:
     """Route one attachment to its conversion by media type. CPU-bound for PDFs, so
     the caller invokes this off the event loop (asyncio.to_thread)."""
@@ -199,7 +271,7 @@ def _convert_one(
             else _Converted([], [])
         )
     if info.media_type == "application/pdf":
-        return _pdf_block(info, data, image_budget)
+        return _pdf_block(info, data, image_budget, pdf_text_chars)
     if info.media_type.startswith("audio/"):
         # Binary audio has no inline reading — decoding it as text would be garbage;
         # surface its id (and whether it's actionable) instead.
@@ -396,6 +468,7 @@ async def build_attachment_content(
     video_enabled: bool = False,
     watch_video: bool = False,
     inline_video_ids: frozenset[str] = frozenset(),
+    pdf_text_chars: int = 0,
 ) -> AttachmentContent:
     """The turn's attachments converted for the model, in request order.
 
@@ -419,6 +492,9 @@ async def build_attachment_content(
     `watch_video` (the turn's model watches video and holds watch_video) at watching it instead;
     `inline_video_ids` are videos the caller sends inline, whose note rides their anchor
     instead, so they get none here.
+
+    `pdf_text_chars` (`pdf_text_budget`) is how much PDF text past the pages drawn as pictures
+    the turn's window has room for, shared by the turn's PDFs in order.
     """
     direct_images: list[LlmImage] = []
     other_images: list[LlmImage] = []
@@ -463,6 +539,7 @@ async def build_attachment_content(
                 budget,
                 transcribe_enabled=transcribe_enabled,
                 can_see_images=can_see_images,
+                pdf_text_chars=pdf_text_chars,
             )
         except Exception:
             # A corrupt/encrypted/otherwise-unreadable file must not abort the turn or
@@ -473,6 +550,7 @@ async def build_attachment_content(
             _log.warning("attachment %s could not be read; skipping", info.id, exc_info=True)
             text_blocks.append(f"[{info.filename}]: could not be read.")
             continue
+        pdf_text_chars = max(0, pdf_text_chars - converted.text_chars)
         kept = converted.images[: MAX_IMAGES_PER_TURN - included]
         if info.media_type.startswith("image/"):
             direct_images.extend(kept)

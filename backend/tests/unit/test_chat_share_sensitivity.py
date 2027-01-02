@@ -153,6 +153,8 @@ _UNTAGGED_OK = frozenset(
         "video_status",
         # The chat's own pad: text the agent wrote in this chat, nothing past it.
         "pad_read",
+        # A PDF uploaded to this chat, read as `ocr` reads it: the file is the chat's own.
+        "read_pdf",
         # Writers: facts/entities carry their domain, or `domain` is a required argument.
         "assert_fact",
         "correct_fact",
