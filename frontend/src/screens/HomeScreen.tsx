@@ -542,11 +542,21 @@ export function HomeScreen({
   // Entry's open note conversation owns the bar differently from the other two: the title
   // is the note's own chat and the slot carries a BACK ARROW, because the way out of a
   // note is back to the list rather than sideways into a chat picker.
+  // A long press on the open chat's name stars it, and another unstars it (owner, 2027-01-02).
+  // A helper or a debug chat has no star of its own, so its name keeps only the tap.
+  const starChat = fb.active;
+  const setPolicy = fb.setPolicy;
+  const favoriteToggle =
+    starChat && setPolicy && !starChat.parent_session_id && starChat.origin !== "debug"
+      ? () => setPolicy(starChat.id, { favorite: starChat.favorite !== true })
+      : undefined;
   const fbSession =
     conversational && !noteOpen
       ? {
           title: fb.active ? fb.active.title || convTitleFallback : convTitleFallback,
           onOpen: () => fb.setPanel("sessions"),
+          favorite: fb.active?.favorite === true,
+          onToggleFavorite: favoriteToggle,
         }
       : undefined;
 

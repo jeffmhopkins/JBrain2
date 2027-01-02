@@ -95,6 +95,8 @@ class AgentSession(Base):
     # Read answers aloud (migration 0441): the play button on this chat's answers, and the wall
     # speaking its turns. On for a new chat.
     read_aloud: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Starred from the Chats row's swipe rail (migration 0448): the list's Favorites tab.
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Location for Jerv (migration 0404): whether this chat's Jerv turns may read the owner's own
     # location history, and a Just once tapped and not yet claimed by a reply.
     location_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

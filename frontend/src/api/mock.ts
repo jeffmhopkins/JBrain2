@@ -125,6 +125,7 @@ const PRINCIPAL: Principal = {
 
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 // The Kept shelf: what was tagged Keep in chats since deleted (CHAT_PANEL_TABS_PLAN W3).
+const mockSessionPatches: Record<string, Record<string, unknown>> = {};
 const mockKept: KeptArtifact[] = [
   {
     id: "kept-1",
@@ -8266,6 +8267,14 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // in mock mode draws the Thought chip, the Worked block, the step rows and the question
   // block, not an empty box. Every other note answers null, which is the ordinary state of
   // a note the box has not read yet.
+  // A chat's own switches (the star, read aloud, …), kept so the next list read shows them.
+  const sessionPatchPath = path.match(/^\/api\/sessions\/([^/]+)$/);
+  if (sessionPatchPath && method === "PATCH") {
+    const sid = decodeURIComponent(sessionPatchPath[1] ?? "");
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    mockSessionPatches[sid] = { ...mockSessionPatches[sid], ...body };
+    return new Response(null, { status: 204 });
+  }
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
     // The Chats rows' timer chips: the renders chat holds the strip's three reminders, and the
@@ -8281,7 +8290,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
           : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
         ...coderAgentSessions(),
-      ].map((s) => ({ ...s, ...timers[String(s.id)] })),
+      ].map((s) => ({ ...s, ...timers[String(s.id)], ...mockSessionPatches[String(s.id)] })),
     );
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {

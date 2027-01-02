@@ -1245,6 +1245,10 @@ export function FullBrainSurface({
   // a swipe away on the omnibox — right for Sessions, left for Artifacts. Both open
   // full height, over the top bar and the omnibox, so only back closes them.
   const bgPress = useBackgroundLongPress(backdrop?.shuffle);
+  const setPolicy = fb.setPolicy;
+  const favorite = setPolicy
+    ? (id: string, on: boolean) => setPolicy(id, { favorite: on })
+    : undefined;
   return (
     <div className={`fb-shell${backdrop ? " has-bg" : ""}`} {...bgPress}>
       {backdrop && <ChatBackdropLayer backdrop={backdrop} />}
@@ -1285,6 +1289,7 @@ export function FullBrainSurface({
           onArchive={fb.archive}
           onUnarchive={fb.unarchive}
           onRescope={fb.rescope}
+          onFavorite={favorite}
           onSearchable={fb.setSearchable}
           onSharesChanged={fb.reloadSessions}
         />

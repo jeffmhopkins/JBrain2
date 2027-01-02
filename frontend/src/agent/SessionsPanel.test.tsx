@@ -1111,3 +1111,95 @@ describe("which chats later ones can search", () => {
     expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ agent: "jerv", searchable: false });
   });
 });
+
+describe("favorite chats", () => {
+  const today = new Date().toISOString();
+  function panel(sessions: AgentSession[], onFavorite = vi.fn()) {
+    return render(
+      <SessionsPanel
+        sessions={sessions}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+        onFavorite={onFavorite}
+      />,
+    );
+  }
+
+  it("puts favorite first on a six-action rail and stars the chat", () => {
+    const onFavorite = vi.fn();
+    panel([session({ last_active_at: today })], onFavorite);
+    swipeOpen();
+    const rail = document.querySelector(".session-rail.rail-6") as HTMLElement;
+    expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "favorite",
+      "rename",
+      "share",
+      "scope",
+      "archive",
+      "delete",
+    ]);
+    const slide = document.querySelector(".session-slide") as HTMLElement;
+    // Six 48px actions at the default 75% text size.
+    expect(slide.style.transform).toBe("translateX(-216px)");
+    fireEvent.click(screen.getByRole("button", { name: "favorite" }));
+    expect(onFavorite).toHaveBeenCalledWith("s1", true);
+  });
+
+  it("offers unfavorite on a starred chat", () => {
+    const onFavorite = vi.fn();
+    panel([session({ last_active_at: today, favorite: true })], onFavorite);
+    swipeOpen();
+    fireEvent.click(screen.getByRole("button", { name: "unfavorite" }));
+    expect(onFavorite).toHaveBeenCalledWith("s1", false);
+  });
+
+  it("lists a starred chat under Favorites and still under Today, with its star", () => {
+    panel([
+      session({ id: "a", title: "Road trip", last_active_at: today, favorite: true }),
+      session({ id: "b", title: "Pool hours", last_active_at: today }),
+      session({ id: "c", title: "Old star", status: "archived", favorite: true }),
+    ]);
+    // The list still opens on Today, where the starred one wears its star.
+    expect(screen.getByRole("button", { name: /Today\s*2/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(document.querySelectorAll(".r-favorite")).toHaveLength(1);
+    // An archived favorite is only under Archived.
+    fireEvent.click(screen.getByRole("button", { name: "Favorites 1" }));
+    expect(screen.getByText("Road trip")).toBeInTheDocument();
+    expect(screen.queryByText("Pool hours")).not.toBeInTheDocument();
+    expect(screen.queryByText("Old star")).not.toBeInTheDocument();
+  });
+
+  it("says how to add one when there are none", () => {
+    panel([session({ last_active_at: today })]);
+    fireEvent.click(screen.getByRole("button", { name: "Favorites 0" }));
+    expect(screen.getByText(/No favorites yet/)).toBeInTheDocument();
+  });
+
+  it("has no star or Favorites tab without a way to save one", () => {
+    render(
+      <SessionsPanel
+        sessions={[session({ last_active_at: today })]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Favorites/ })).not.toBeInTheDocument();
+    swipeOpen();
+    expect(document.querySelector(".session-rail.rail-5")).not.toBeNull();
+  });
+});

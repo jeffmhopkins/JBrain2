@@ -13,6 +13,7 @@ import {
   PencilIcon,
   PinIcon,
   SearchIcon,
+  StarIcon,
   TrashIcon,
   WatchIcon,
 } from "../components/icons";
@@ -203,10 +204,11 @@ function writeLastScope(scope: string[]): void {
   }
 }
 
-// The picker buckets chats into three segments — Today · Older · Archived — shown
+// The picker buckets chats into segments — Favorites · Today · Older · Archived — shown
 // one at a time so the list stays short. "Older" folds yesterday and everything
-// before it together (off last_active_at).
-type TabId = "today" | "older" | "archived";
+// before it together (off last_active_at). A starred chat shows under Favorites and in
+// Today or Older too, wearing its star there; an archived one is only under Archived.
+type TabId = "favorites" | "today" | "older" | "archived";
 const startOfDay = (d: Date): number =>
   new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 function isToday(iso: string, now: Date): boolean {
@@ -238,17 +240,21 @@ interface Props {
   onArchive: (id: string) => void;
   onUnarchive: (id: string) => void;
   onRescope: (id: string, domainScopes: string[]) => void;
+  /** Star or unstar a chat; absent, the rail has no star and the list no Favorites tab. */
+  onFavorite?: ((id: string, on: boolean) => void) | undefined;
   /** Let later chats search this one, or bar it. */
   onSearchable?: ((id: string, searchable: boolean) => void) | undefined;
   /** A share link was minted or revoked — refresh the list so the row's link glyph follows. */
   onSharesChanged?: () => void;
 }
 
-// Five actions (rename · share · scope · archive · delete) at 48px each, scaled with the
+// Five actions (rename · share · scope · archive · delete) at 48px each, and a sixth in front
+// of them when the chat can be starred, scaled with the
 // text-size setting like the buttons themselves, so the row opens exactly as far as the rail
 // is wide at every scale instead of leaving a gap beside it. A Watch chat has one, clear: the box
 // names it by its day and fixes its scope, one a day needs no archive, and it is not shared.
 const RAIL_BUTTONS = 5;
+const STARRABLE_RAIL_BUTTONS = 6;
 const WATCH_RAIL_BUTTONS = 1;
 function railWidth(buttons: number): number {
   return Math.round((buttons * 48 * getFontScale()) / 100);
@@ -267,6 +273,7 @@ export function SessionsPanel({
   onArchive,
   onUnarchive,
   onRescope,
+  onFavorite,
   onSearchable,
   onSharesChanged,
 }: Props): ReactNode {
@@ -324,18 +331,29 @@ export function SessionsPanel({
     .filter(isTopLevel)
     .filter(matches)
     .sort((a, b) => Date.parse(b.last_active_at) - Date.parse(a.last_active_at));
-  const groups: Record<TabId, AgentSession[]> = { today: [], older: [], archived: [] };
+  const groups: Record<TabId, AgentSession[]> = {
+    favorites: [],
+    today: [],
+    older: [],
+    archived: [],
+  };
   for (const s of ordered) {
-    if (s.status === "archived") groups.archived.push(s);
-    else if (isToday(s.last_active_at, now)) groups.today.push(s);
+    if (s.status === "archived") {
+      groups.archived.push(s);
+      continue;
+    }
+    if (s.favorite) groups.favorites.push(s);
+    if (isToday(s.last_active_at, now)) groups.today.push(s);
     else groups.older.push(s);
   }
   const TAB_DEFS: { id: TabId; label: string }[] = [
+    ...(onFavorite ? [{ id: "favorites" as const, label: "Favorites" }] : []),
     { id: "today", label: "Today" },
     { id: "older", label: "Older" },
     { id: "archived", label: "Archived" },
   ];
-  // Until the owner taps a segment, show the first non-empty one.
+  // Until the owner taps a segment, show the first non-empty one of the time-ordered three:
+  // Favorites is a shortcut he picks, never where the list opens.
   const effective: TabId =
     tab ??
     (groups.today.length
@@ -360,6 +378,7 @@ export function SessionsPanel({
         onDelete={onDelete}
         onArchive={onArchive}
         onUnarchive={onUnarchive}
+        onFavorite={onFavorite}
         onEditScope={setRescoping}
         onShare={setSharing}
         railOpen={railId === s.id}
@@ -432,11 +451,12 @@ export function SessionsPanel({
             <button
               type="button"
               key={t.id}
-              className={`seg${effective === t.id ? " seg-on" : ""}`}
+              className={`seg${t.id === "favorites" ? " seg-fav" : ""}${effective === t.id ? " seg-on" : ""}`}
               aria-pressed={effective === t.id}
+              aria-label={t.id === "favorites" ? `Favorites ${groups.favorites.length}` : undefined}
               onClick={() => setTab(t.id)}
             >
-              {t.label}
+              {t.id === "favorites" ? <StarIcon size={15} filled /> : t.label}
               <span className="seg-n">{groups[t.id].length}</span>
             </button>
           ))}
@@ -469,7 +489,9 @@ export function SessionsPanel({
                   ? "Nothing today — older chats are a tap away."
                   : effective === "archived"
                     ? "No archived chats."
-                    : "Nothing here yet."}
+                    : effective === "favorites"
+                      ? "No favorites yet. Swipe a chat left and tap favorite, or hold its name while it's open."
+                      : "Nothing here yet."}
           </div>
         )}
       </div>
@@ -547,6 +569,7 @@ function SessionRow({
   onDelete,
   onArchive,
   onUnarchive,
+  onFavorite,
   onEditScope,
   onShare,
   railOpen,
@@ -561,6 +584,7 @@ function SessionRow({
   onDelete: (id: string) => void;
   onArchive: (id: string) => void;
   onUnarchive: (id: string) => void;
+  onFavorite?: ((id: string, on: boolean) => void) | undefined;
   onEditScope: (s: AgentSession) => void;
   onShare: (s: AgentSession) => void;
   railOpen: boolean;
@@ -586,7 +610,14 @@ function SessionRow({
   const dragging = drag !== null && drag.axis === "h";
   const watch = session.agent === "jerv_light";
   // An archived one (retention archives them too) keeps its way back out.
-  const width = railWidth(watch ? WATCH_RAIL_BUTTONS + (isArchived ? 1 : 0) : RAIL_BUTTONS);
+  const starrable = onFavorite !== undefined;
+  const width = railWidth(
+    watch
+      ? WATCH_RAIL_BUTTONS + (isArchived ? 1 : 0)
+      : starrable
+        ? STARRABLE_RAIL_BUTTONS
+        : RAIL_BUTTONS,
+  );
   const offset = renaming ? 0 : dragging ? drag.offset : railOpen ? -width : 0;
 
   // stopPropagation so the row's swipe doesn't reach the shell's panel gestures.
@@ -687,7 +718,20 @@ function SessionRow({
         </div>
       )}
       {!renaming && offset < 0 && !watch && (
-        <div className="session-rail rail-5">
+        <div className={`session-rail ${starrable ? "rail-6" : "rail-5"}`}>
+          {onFavorite && (
+            <button
+              type="button"
+              className="rail-btn rail-favorite"
+              onClick={() => {
+                onRailChange(false);
+                onFavorite(session.id, !session.favorite);
+              }}
+            >
+              <StarIcon size={18} filled={session.favorite === true} />
+              {session.favorite ? "unfavorite" : "favorite"}
+            </button>
+          )}
           <button
             type="button"
             className="rail-btn rail-edit"
@@ -827,6 +871,12 @@ function SessionRow({
                     // which the composer pill already carries).
                     <span className="stat made-by" title={madeBy.hint}>
                       {madeBy.label}
+                    </span>
+                  ) : null}
+                  {session.favorite ? (
+                    <span className="r-favorite" title="Favorite">
+                      <StarIcon size={12} filled />
+                      <span className="fb-sr-only">favorite</span>
                     </span>
                   ) : null}
                   {session.staged_count ? (

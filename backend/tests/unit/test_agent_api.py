@@ -164,6 +164,12 @@ class FakeAgentSessions:
         self._by_id[session_id] = replace(self._by_id[session_id], read_aloud=on)
         return True
 
+    async def set_favorite(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self._by_id[session_id] = replace(self._by_id[session_id], favorite=on)
+        return True
+
     async def set_location_access(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         if session_id not in self._by_id:
             return False
@@ -7254,6 +7260,25 @@ def test_a_chats_read_aloud_starts_on_and_is_its_own_switch(
     # The wall hears at once, not at the chat's next turn.
     assert flags == [("read_aloud", False)]
     gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"read_aloud": True})
+    assert gone.status_code == 404
+
+
+def test_a_chat_is_starred_and_unstarred_from_its_row(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    """Owner, 2027-01-02: a swipe option to favorite a chat, and a tab that lists them."""
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+
+    def row() -> dict[str, Any]:
+        return next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+
+    assert row()["favorite"] is False
+    assert client.patch(f"/api/sessions/{sid}", json={"favorite": True}).status_code == 204
+    assert row()["favorite"] is True
+    assert client.patch(f"/api/sessions/{sid}", json={"favorite": False}).status_code == 204
+    assert row()["favorite"] is False
+    gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"favorite": True})
     assert gone.status_code == 404
 
 

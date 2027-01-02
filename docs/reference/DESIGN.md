@@ -3038,7 +3038,11 @@ footer chip row) didn't scale, so the picker is now:
   `last_active_at`); **Archived** replaces the old "Show N archived" disclosure as its
   own segment. Until the owner taps a segment, the picker **follows the data** — it
   shows the first non-empty bucket, so it never lands on an empty Today while chats
-  load into Older/Archived.
+  load into Older/Archived. A **Favorites** segment leads the bar (a filled star and its
+  count, not a word, so four segments fit 390px): it lists the starred live chats, which
+  stay in Today or Older too with a small violet star before their turn count. An archived
+  favorite is only under Archived. Favorites is never where the picker opens on its own
+  (owner, 2027-01-02).
 - **Micro rows (~44px)** packed into one bordered card with hairline separators: a
   **scope-tinted dot** (the domain color it reads — green when this is the open chat,
   its `reads <scope>` label on the dot's `title`), the **title** (ellipsized), then
@@ -3056,7 +3060,10 @@ footer chip row) didn't scale, so the picker is now:
   arms a tap-again confirm. **Share** (chain link, steel; owner chose B in
   `docs/mocks/chat-share/`) sits between rename and scope so its steel never touches
   archive's, opens the share sheet, and a shared chat shows the link glyph before its turn
-  count. C won for the most aggressive vertical density with the
+  count. **Favorite** (a star, violet) leads the rail as its sixth action (`rail-6`), turning to
+  **unfavorite** on a starred chat; a long press on the open chat's name in the top bar stars
+  or unstars it too, and the name wears a filled star while it is a favorite (the tap that
+  ends the press does not open the list). C won for the most aggressive vertical density with the
   bucketing the owner asked for; A (tap-to-unfold preview) and B (two-line swatch
   tiles + filter chips) are retained as the record.
 
