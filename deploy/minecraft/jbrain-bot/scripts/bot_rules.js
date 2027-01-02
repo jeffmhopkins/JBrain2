@@ -538,6 +538,8 @@ export const directStep = (walk, { pos, tick, ahead, targetHazard, inWater, deep
 
 // Climbs in one hop (16 blocks): a face taller than this is no hill to stair up.
 export const CLIMBS_MAX = 8;
+// A mine's way back stuck on a clear step: backed off and tried again this many times.
+export const WAY_BACKS = 3;
 // One climb's digging, all three blocks and any sand or gravel that falls in.
 export const CLIMB_TICKS = 30 * TPS;
 // How recently the protected points must have landed for a go_to to climb: the backend
