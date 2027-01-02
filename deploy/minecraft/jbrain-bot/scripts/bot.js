@@ -70,6 +70,8 @@ const protect = { points: [], pending: [], loaded: false, loadedAt: -Infinity, c
 const reflexQuietUntil = {};
 // The last hit the bot took from an entity, for the defend reflex: { tick, by }.
 let lastHurt;
+// The tick a shooter last sent it running (reflexes): the routine's obs.shot_at.
+let shotAt;
 
 const live = () => {
   if (!bot) return undefined;
@@ -955,6 +957,9 @@ const recoverTask = (b, tick) => {
  * covers it, waits for the sun, and climbs out by a stair to one side. Sent again while
  * in its hole (a reflex cut in), it carries on from where it is. */
 const holeUpTask = (b, tick) => {
+  // Begun by day, a rest out of a shooter's arrows (routine SHOT_HOLES): a night's hole is
+  // begun at dusk. Sent again from inside, it is the same rest as long as the sun is up.
+  const until = R.holeDaylight(world.getTimeOfDay()) ? R.REST_HOLE_HEALTH : 0;
   // Every answer says whether the bot is down a hole: the routine sends this until not.
   const no = (k, why) => ({ [k]: why, extra: { hole: Boolean(hole) } });
   if (!protect.loaded || tick - protect.loadedAt > R.PROTECT_FRESH_TICKS) {
@@ -1008,7 +1013,7 @@ const holeUpTask = (b, tick) => {
     if (R.feetY(b.location.y) > plan.cover.y) hole = undefined;
   };
   const deadline = tick + R.HOLE_MAX_TICKS + R.homeTicks(8);
-  const s = { phase, tried: false, waitUntil: tick + R.HOLE_MAX_TICKS };
+  const s = { phase, tried: false, waitUntil: tick + (until ? R.REST_HOLE_TICKS : R.HOLE_MAX_TICKS) };
   let cur = null;
   let since = tick;
   let moveAt = tick;
@@ -1083,7 +1088,10 @@ const holeUpTask = (b, tick) => {
       return null;
     },
     wait(b, tick) {
-      if (R.holeDaylight(world.getTimeOfDay()) || tick >= s.waitUntil) Object.assign(s, { phase: "open" });
+      const day = R.holeDaylight(world.getTimeOfDay());
+      // A rest that runs into the dark waits out the night as a night's hole would.
+      const healed = !until || healthOf(b) >= until;
+      if ((healed && day) || (tick >= s.waitUntil && (day || !until))) Object.assign(s, { phase: "open" });
       return null;
     },
     open(b, tick) {
@@ -2528,6 +2536,9 @@ const reflexes = (b, tick) => {
     defend: `a ${mob} hurt the bot, fighting back`,
     retreat: `a ${mob} hurt the bot, getting away`,
   }[kind];
+  // A shooter got away from is still in bow range 8 off: the routine holes up out of its
+  // arrows rather than walk back into them (obs.shot_at). Idle or busy, as a wait has no task.
+  if (kind === "retreat" && !R.CLOSE_RANGE.has(mob)) shotAt = tick;
   interrupt(b, `interrupted: ${why}`, { reflex: kind });
   // Answered once: only a fresh hit starts another.
   if (kind === "defend" || kind === "retreat") lastHurt = undefined;
@@ -3158,7 +3169,7 @@ const ops = {
       st.pause = false;
       next = Routine.step("wait", {}, { why: `a moment after ${st.last_verb}` });
     } else {
-      const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null };
+      const obs = { ...observe(b), dead: Boolean(died), running: task ? (task.id ?? task.kind) : null, shot_at: shotAt ?? null };
       // No home yet and a bed to make one: where on open ground, found once (the routine
       // keeps it).
       // Not while busy, dead or underground, where the routine doesn't settle.

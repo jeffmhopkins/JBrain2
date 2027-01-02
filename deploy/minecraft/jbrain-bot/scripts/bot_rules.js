@@ -874,6 +874,10 @@ export const HOLE_DEEP = 3;
 export const HOLE_OUT_TICKS = 2000;
 export const HOLE_MAX_TICKS = 16000;
 export const HOLE_COVER_TICKS = 40;
+// A hole begun by day is a rest out of a shooter's arrows: out once healed to
+// REST_HOLE_HEALTH (the routine's REST_UNTIL), or after REST_HOLE_TICKS (its REST_MAX_TICKS).
+export const REST_HOLE_HEALTH = 18;
+export const REST_HOLE_TICKS = 2400;
 export const HOLE_FACES = { north: "South", south: "North", east: "West", west: "East" };
 
 /** Whether the sun is up enough to leave a hole: undead burn, and the routine's day. */
