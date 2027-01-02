@@ -1499,6 +1499,10 @@ sleep in a bed at all.
     forgotten. Any `hole_up` begun between ticks 2000 and 11000 is now such a rest,
     answering "rested"; one that runs into the night answers "out" at sunup and counts as
     a night done. No new arg, so no update.
+    Trial 61 (seed 351784274) killed one sheep, gave up on the others after two chases
+    timed out, and then waited out most of the day "for their wool to grow back". The shear
+    now says when the wooly sheep near are ones it can't reach, and the routine walks a leg
+    on from them as if none were in sight.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

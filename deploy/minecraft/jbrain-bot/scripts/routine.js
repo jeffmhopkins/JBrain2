@@ -197,6 +197,8 @@ export const freshState = () => ({
   sheep_night: false,
   shear_why: "",
   shear_wait: false,
+  // The last look saw only wooly sheep it had given up on: walked on from, not waited by.
+  shear_far: false,
   shear_from: null,
   shear_roams: 0,
   sheep_legs: 0,
@@ -617,12 +619,15 @@ export const bedMakeStep = (obs, st, windingDown = false) => {
   // Wool from a sheep: shorn with shears, or else killed (the owner, 2027-01-01: "it
   // doesn't need shears, just kill the sheep").
   if (st.shear_tries >= SHEAR_TRIES) return null;
-  if (st.shear_wait && !(obs.mobs ?? []).some((m) => m.type === "sheep")) {
+  // Sheep it couldn't reach are none in sight: trial 61 (2027-01-02) killed one, gave up on
+  // the rest across a stream, and waited all day for their wool to grow back.
+  if (st.shear_wait && (st.shear_far || !(obs.mobs ?? []).some((m) => m.type === "sheep"))) {
     // By day only, and never as the run winds down: no legs walked in the dark.
     if (windingDown || phase(int(obs.time?.tick ?? 0) || 0) !== "day") return null;
     // No sheep in sight at all: out to look, a new way each time (trial 23's rerun waited
     // out eight tries by sheep it had already shorn, and stopped).
     st.shear_wait = false;
+    st.shear_far = false;
     st.shear_from = null;
     // A straight line out, leg after leg, till sheep are in sight: the owner (2027-01-01)
     // "if there's no sheep nearby, it runs in a straight line as fast as possible until it
@@ -1131,6 +1136,7 @@ export const learn = (s, answer, st) => {
     if (!none && (!(Number(answer.count) > 0) || ++st.shear_got > SHEAR_GOT_MAX)) st.shear_tries += 1;
     st.shear_why = outcome || status;
     st.shear_wait = outcome.startsWith("no sheep");
+    st.shear_far = /can't be reached$/.test(outcome);
     st.fails = 0;
     return;
   }

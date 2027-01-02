@@ -2961,7 +2961,7 @@ test("a sheep the shear couldn't reach in time is passed over for a while", () =
   for (let i = 0; i < 200 && !final("a"); i++) loops(1);
   assert.deepEqual([final("a").status, final("a").outcome], ["failed", "timeout"]);
   send({ op: "shear", id: "b" });
-  assert.match(last().why, /no sheep the bot may shear/);
+  assert.match(last().why, /^no sheep the bot may shear within 40 blocks: the ones near can't be reached$/);
   // Out of what it observes too, so the routine walks on instead of waiting by it.
   send({ op: "observe", id: "o" });
   assert.ok(!final("o").obs.mobs.some((m) => m.type === "sheep"));
