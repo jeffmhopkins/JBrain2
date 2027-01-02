@@ -368,6 +368,28 @@ test("a read in a chunk not yet loaded is waited out a moment, not the task's en
   assert.match(final("h").why, /not in a chunk currently loaded/);
 });
 
+test("a walk to a spot far off, its chunk not loaded yet, still sets out", () => {
+  direct();
+  const real = sim.overworld.getTopmostBlock.bind(sim.overworld);
+  const unloaded = "Trying to access location (100.0, 64.0, 0.0) which is not in a chunk currently loaded and ticking.";
+  // As the game: a top handed back for a column a hundred blocks out, whose reads throw.
+  sim.overworld.getTopmostBlock = (l) =>
+    Math.floor(l.x) === 100 && Math.floor(l.z) === 0
+      ? {
+          location: { x: 100, y: 64, z: 0 },
+          get typeId() {
+            throw new Error(unloaded);
+          },
+        }
+      : real(l);
+  try {
+    send({ op: "go_to", id: "g", to: { x: 100.5, y: 64, z: 0.5 } });
+    assert.equal(last().status, "running", JSON.stringify(last()));
+  } finally {
+    sim.overworld.getTopmostBlock = real;
+  }
+});
+
 test("a direct move that arrives carries the trip on, hop by hop", () => {
   const bot = direct();
   bot.straight = true;
