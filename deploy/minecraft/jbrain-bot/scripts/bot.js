@@ -405,7 +405,7 @@ const climbStart = (b, to, tick, down = false, hand = false) => {
   for (const loc of plan.blocks) {
     if (!R.passable(b.dimension.getBlock(loc)?.typeId) && climbBlocked(b, loc, hand)) return null;
   }
-  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat), hand };
+  return { blocks: plan.blocks, start: tick, cur: null, down, flat: Boolean(plan.flat), hand, col: plan.col };
 };
 
 /** One loop of a climb: a block being dug that is now open was taken; then the first
@@ -456,6 +456,18 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   };
   // The direct move is the heading after the last turn.
   const headings = turns.length + (direct ? 1 : 0);
+  // Well under its goal and all but at its column, with climbs allowed, once every way
+  // round has failed: a stair up instead (upStep), once a walk, headings nearest the goal's
+  // way first, with its own time on top of the trip's.
+  const upInstead = (b) => {
+    const p = b.location;
+    if (!climb || s.upped || target.y === undefined || target.y - R.feetY(p.y) < 2) return false;
+    if (Math.hypot(target.x - p.x, target.z - p.z) >= R.UP_NEAR) return false;
+    const order = [...R.HEADINGS4].sort(([ax, az], [bx, bz]) => (bx - ax) * (target.x - p.x) + (bz - az) * (target.z - p.z));
+    s.extra = (target.y - R.feetY(p.y)) * R.UP_STEP_TICKS;
+    Object.assign(s, { hop: null, move: null, climb: null, upped: true, up: { h: 0, order, steps: 0, climb: null, to: null, moveAt: system.currentTick } });
+    return true;
+  };
   const fail = (b) => {
     b.stopMoving();
     run(b, false);
@@ -476,6 +488,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     s.turn = 0;
     s.tries += 1;
     s.len = R.shorter(s.len);
+    if (s.tries >= tries && upInstead(b)) return null;
     return s.tries >= tries ? "stuck" : null;
   };
   const plan = (b, pos, turn) => {
@@ -518,9 +531,58 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     s.move = first.walk;
     return null;
   };
-  return (b, tick) => {
+  // Under its goal (a pit it dug a tree out of, a mine's floor under home): a stair dug up
+  // one way, a quarter round when that way won't dig, till level with it. Trial 64
+  // (2027-01-02) stood 4 under its own crafting table and every walk there was "stuck":
+  // a hop to its own column is no move, and a climb needs a face ahead.
+  const upStep = (b, pos, tick) => {
+    const u = s.up;
+    const feet = R.feetY(pos.y);
+    const turn = () => {
+      b.stopBreakingBlock?.();
+      Object.assign(u, { h: u.h + 1, climb: null, to: null });
+      return u.h >= u.order.length ? "stuck" : null;
+    };
+    if (feet >= target.y - 1 || u.steps >= R.UP_STEPS) {
+      s.up = null;
+      Object.assign(s, { hop: null, move: null, tries: 0, turn: firstTurn, len: R.HOP_MAX, climbs: 0 });
+      return null;
+    }
+    if (u.climb) {
+      const r = climbStep(b, u.climb, tick);
+      if (r === "fail") return turn();
+      if (r === "done") {
+        u.to = { x: u.climb.col.x + 0.5, y: u.climb.flat ? feet : feet + 1, z: u.climb.col.z + 0.5 };
+        u.climb = null;
+        u.moveAt = tick;
+        b.jump();
+        b.moveToLocation(u.to, { faceTarget: true });
+      }
+      return null;
+    }
+    if (u.to) {
+      if (Math.abs(pos.x - u.to.x) < 0.4 && Math.abs(pos.z - u.to.z) < 0.4 && Math.abs(pos.y - u.to.y) < 0.6) {
+        u.to = null;
+        u.steps += 1;
+        return null;
+      }
+      if (tick - u.moveAt > R.STRIP_MOVE_TICKS) return turn();
+      b.moveToLocation(u.to, { faceTarget: true });
+      if (u.to.y > Math.floor(pos.y) && tick - u.moveAt > R.JUMP_STALL_TICKS / 2) b.jump();
+      return null;
+    }
+    const [dx, dz] = u.order[u.h];
+    const c = climbStart(b, { x: pos.x + dx * R.HOP_MAX, z: pos.z + dz * R.HOP_MAX }, tick, false, true);
+    // No face that way (open at its feet): no step up there.
+    if (!c || c.flat) return turn();
+    b.stopMoving();
+    u.climb = c;
+    return null;
+  };
+  const walk = (b, tick) => {
     const pos = b.location;
     if (arrived(pos)) return "arrived";
+    if (s.up) return upStep(b, pos, tick);
     if (!s.hop) {
       if (s.turn === turns.length || s.turn === -1) return startDirect(b, pos, tick);
       const to = plan(b, pos, turns[s.turn]);
@@ -572,6 +634,9 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
     }
     return outcome === "stuck" ? fail(b) : null;
   };
+  // A stair up's own time, for the trip's deadline.
+  walk.extra = () => s.extra ?? 0;
+  return walk;
 };
 
 // ---- strip_mine (§B1c) -----------------------------------------------------------------
@@ -1465,7 +1530,7 @@ const goToTask = (q, b, tick) => {
   return {
     kind: "go_to",
     step(b, tick) {
-      if (tick >= deadline) return ["failed", { outcome: "timeout", at: at(b) }];
+      if (tick >= deadline + steps.reduce((t, w) => t + w.extra(), 0)) return ["failed", { outcome: "timeout", at: at(b) }];
       if (looking && tick - glance >= R.SIGHT_TICKS) {
         glance = tick;
         if (sheepInSight(b)) return ["done", { outcome: "sheep in sight", at: at(b) }];

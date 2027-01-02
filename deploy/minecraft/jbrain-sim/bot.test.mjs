@@ -530,6 +530,28 @@ test("on a canopy over its goal, it digs down through the leaves a level at a ti
   assert.deepEqual(bot.breaking.slice(0, 2), [{ x: 0, y: 69, z: 0 }, { x: 0, y: 68, z: 0 }]);
 });
 
+test("in a pit under its goal, it digs a stair up one way till level with it", () => {
+  const bot = direct();
+  bot.straight = true;
+  // As the game: no walking into solid blocks, and no more than a step up at a time.
+  const move = bot.moveToLocation.bind(bot);
+  bot.moveToLocation = (loc, o) => {
+    const at = { x: Math.floor(loc.x), y: Math.floor(loc.y), z: Math.floor(loc.z) };
+    const body = [at, { ...at, y: at.y + 1 }].map((l) => sim.overworld.getBlock(l).typeId);
+    if (body.some((id) => id !== "minecraft:air") || at.y > Math.floor(bot.location.y) + 1) return bot.moves.push({ ...loc, ...o });
+    return move(loc, o);
+  };
+  for (let y = 59; y <= 63; y++) sim.overworld.setBlockAt({ x: 0, y, z: 0 }, "minecraft:air");
+  bot.location = { x: 0.5, y: 59, z: 0.5 };
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 0.5, y: 64, z: 0.5 } });
+  for (let i = 0; i < 400 && !final("g"); i++) loops(1);
+  assert.equal(final("g").outcome, "arrived", JSON.stringify(final("g")));
+  assert.ok(bot.location.y >= 62, JSON.stringify(bot.location));
+  // Dug one way: east.
+  assert.equal(sim.overworld.getBlock({ x: 1, y: 60, z: 0 }).typeId, "minecraft:air");
+});
+
 test("leaves at head height over open feet are dug, and the walk goes on with no jump", () => {
   const bot = direct();
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:oak_leaves");
