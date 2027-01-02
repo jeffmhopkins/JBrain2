@@ -689,14 +689,17 @@ const woodLook = (obs, st, tag, windingDown = false, roams = WOOD_ROAMS) => {
  * a wooden sword and pickaxe, with the bed's planks kept back. Trial 37 (2027-01-01, a new
  * world) spent three days bare-handed and died four times. Null once it has both, or no
  * way to them. */
-export const campStep = (obs, st) => {
+export const campStep = (obs, st, near = false) => {
   const inv = obs.inv ?? {};
   const pos = obs.pos ?? {};
   const sword = Object.keys(inv).some((id) => /_sword$/.test(id));
   const pick = PICKAXES.some((p) => inv[p]);
   if ((sword && pick) || st.bm_failed) return null;
   const tag = { bedmake: true, wood: true };
-  const table = obs.blocks?.crafting_table ?? st.bm_table;
+  // `near`: only what's at hand, its woodLook's walks and count untouched, and a table far
+  // off made again where it stands rather than walked back to.
+  const found = obs.blocks?.crafting_table ?? st.bm_table;
+  const table = near && found && pos.x !== undefined && dist(pos, found) > CAMP_NEAR ? null : found;
   const planks = WOODS.reduce((n, w) => n + (inv[`${w}_planks`] ?? 0), 0);
   const sticks = inv.stick ?? 0;
   const stickNeed = (sword ? 0 : 1) + (pick ? 0 : 2);
@@ -704,6 +707,10 @@ export const campStep = (obs, st) => {
   if (planks < need) {
     const log = WOODS.find((w) => (inv[`${w}_log`] ?? 0) > 0);
     if (log) return step("craft", { item: `${log}_planks`, count: 4 }, tag);
+    if (near) {
+      const look = WOODS.find((w) => !st.wood_tried.includes(w));
+      return look ? step("collect", { block: `${look}_log`, count: 2 }, tag) : null;
+    }
     return woodLook(obs, st, tag);
   }
   if (!table) {
@@ -728,8 +735,8 @@ const settleStep = (obs, st, windingDown = false) => {
     // times on its first day. Never a walk out for wood: that waits for the spare hours.
     const bare = !Object.keys(obs.inv ?? {}).some((id) => /_sword$/.test(id));
     if (!dark && !windingDown && bare && obs.blocks?.log) {
-      const arm = campStep(obs, st);
-      if (arm && !arm.wood_roam) return arm;
+      const arm = campStep(obs, st, true);
+      if (arm) return arm;
     }
     const make = bedMakeStep(obs, st, windingDown);
     // After dark only what's done where it stands (a craft, a place) or a few blocks off

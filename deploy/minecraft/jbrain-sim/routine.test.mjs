@@ -768,6 +768,12 @@ test("no home, bare-handed, with trees in sight: a sword first, then the sheep",
   // Every kind looked for near: no walk out for wood, the sheep instead.
   const looked = state({ wood_tried: [...r.WOODS] });
   assert.equal(r.decide(lost({}), looked).verb, "shear");
+  // Asked again and again, the day's walks out for wood are never spent.
+  for (let i = 0; i < 20; i++) r.decide(lost({}), looked);
+  assert.equal(looked.wood_roams ?? 0, 0);
+  // A table left far off is made again where it stands, never walked back to.
+  const far = state({ bm_table: [400, 64, 400] });
+  assert.deepEqual(r.decide(lost({ oak_planks: 20 }), far).args, { item: "crafting_table", count: 1 });
 });
 
 test("no home and no bed: wool from sheep (shears or none), planks, then a bed at a table", () => {
