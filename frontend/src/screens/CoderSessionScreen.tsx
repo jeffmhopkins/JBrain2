@@ -1,8 +1,9 @@
 // One Coder session (CODER_SESSIONS_PLAN C4; binding mock
 // docs/mocks/coder-session/a-own-screen.html): a slim header (back, state dot, repo · branch,
 // the network chip, ⋯), then compact tabs Chat | Terminal | Preview, and Desktop when the
-// session runs one (C6b). While the session runs, Terminal and Desktop split the stage: their
-// view on top and the chat below, so the owner watches the agent reason while it works.
+// session runs one (C6b). While the session runs, Terminal, Desktop and Preview split the
+// stage: their view on top and the chat below, so the owner watches the agent reason while it
+// works. Preview's expand button gives its page the whole stage.
 //
 // The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
 // chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
@@ -29,6 +30,7 @@ import {
   planReady,
   useCoderMode,
 } from "../coder/ModeBar";
+import { PreviewPane } from "../coder/PreviewPane";
 import {
   MOVING_STATES,
   NETWORK_MODES,
@@ -71,7 +73,7 @@ const CLOSE_TOO_MANY = 4429;
 // conversation styling (Research's has no capture destination row).
 const SEG: SegState = { row: "main", mode: "research" };
 
-type Tab = "chat" | "term" | "desktop";
+type Tab = "chat" | "term" | "desktop" | "preview";
 
 function detailOf(err: unknown): string {
   return err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong";
@@ -131,8 +133,11 @@ export function CoderSessionScreen({
   // A running session's Terminal and Desktop keep the chat in view under them. Stopped, each
   // tab shows its own Start again panel alone, not two of them stacked.
   const running = row.state === "running";
+  // The preview's expand button gives the page the whole stage, the chat set aside.
+  const [previewFull, setPreviewFull] = useState(false);
   const split = running && tab !== "chat";
-  const chatShown = tab === "chat" || split;
+  const full = split && tab === "preview" && previewFull;
+  const chatShown = tab === "chat" || (split && !full);
   useNativeViewing(chatShown ? (fb.active?.id ?? null) : null);
   const { requestOpen } = fb;
   const sessionId = row.session_id;
@@ -378,13 +383,17 @@ export function CoderSessionScreen({
             Desktop
           </button>
         )}
-        {/* Preview lands with its hardening in a later C4 wave (CODER_SESSIONS_PLAN C4). */}
-        <button type="button" role="tab" aria-selected={false} className="seg" disabled>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "preview"}
+          className={`seg${tab === "preview" ? " seg-on" : ""}`}
+          onClick={() => setTab("preview")}
+        >
           <span className="seg-ic">
             <EyeIcon size={16} />
           </span>
           Preview
-          <span className="coder-soon">soon</span>
         </button>
       </div>
       {(refusal ?? fb.refusal) && (
@@ -492,6 +501,21 @@ export function CoderSessionScreen({
             />
           )}
         </div>
+        {tab === "preview" && (
+          <div className={`coder-pane coder-split-top${full ? " coder-split-full" : ""}`}>
+            {running ? (
+              <PreviewPane sid={row.sid} full={previewFull} onFull={setPreviewFull} />
+            ) : (
+              <NotRunning
+                row={row}
+                acting={acting}
+                desktop={startDesktop}
+                onDesktop={setStartDesktop}
+                onStart={startAgain}
+              />
+            )}
+          </div>
+        )}
         {tab === "desktop" && (
           <div className="coder-pane coder-split-top coder-split-desktop">
             {running ? (

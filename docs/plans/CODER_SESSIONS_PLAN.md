@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5✅ (built; its on-box sign-off is the next update)
+> **Status:** In progress · **Last verified:** 2027-01-02 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5✅ (built; its on-box sign-off is the next update)
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1099,8 +1099,8 @@ generalized (URL and resize-frame shape), on `/pty`. A stored turn keeps its pla
 so a reopened chat shows both as they were live. OpenCode's ACP (1.19.6) sends no `plan`
 update and no diff for a whole-file `write`, so the translator reads both from those tools'
 own input: a finished `todowrite` becomes the plan card, and a `write` shows the file it wrote
-(as all added, since no old text is sent). C4 still owes: the **Preview** tab and
-all of its hardening above (the tab is drawn disabled); **Download changes** (a disabled
+(as all added, since no old text is sent). C4 still owes: the Preview's live-reload
+WebSockets (below); **Download changes** (a disabled
 menu item); **External LLM in Settings**; **chat share links** for a Coder transcript and
 the share renderer for the new events; starting a
 **lost** session again (the api starts only `stopped`); and the on-box sign-off.*
@@ -1194,6 +1194,32 @@ the share renderer for the new events; starting a
     `allow-popups-to-escape-sandbox` and `allow-downloads`;
   - a persistent banner over it reads "Untrusted page from the sandbox", and preview-host
     links in the chat are labeled "sandbox".
+- **The Preview tab, built 2027-01-02** (`jbrain/coder/preview.py`, `PreviewPane`; mock
+  `../mocks/coder-preview/a-split.html`, direction A: the page on the split's top half like
+  Desktop, with a Full height toggle). It follows the list above, and differs in these places:
+  - **A fresh host each time it is turned on.** The slug is minted per turn-on (another port
+    or a return to the tab turns it on again), not per session, so each preview is a new
+    origin with nothing stored and an old host answers nothing; `Clear-Site-Data: "storage"`
+    is still sent with the sign-in. State is in the api process, as the desktop's tickets are:
+    an api restart turns every preview off.
+  - **The sign-in** is a 60 s one-time token in the framed URL
+    (`/.jbrain-preview/enter?t=…` on the preview host), answered with the `__Host-` cookie and
+    a 303 to `/`. The cookie is bound to the minting session, re-checked every 30 s with its
+    device, along with the sandbox still running; a failed check turns the preview off.
+  - **`frame-ancestors`** is the exact PWA origin that turned it on (its `Origin`, which must
+    be https), not a list of the box's names.
+  - **`Content-Encoding` passes back** with the raw body: a dev server that ignores `identity`
+    still renders, and only the browser ever inflates it. `Range` is forwarded for media.
+  - **The ports offered** are the ones something answers on now (a HEAD to each of
+    5173-5199 through the gateway, where 502 is nothing listening).
+  - **Not built yet:** the preview's live-reload WebSockets (the plan's 4 MiB `max_size`,
+    bounded queue, 8 per session, the gateway's frame cap and byte rate). A Vite page renders
+    and Reload refreshes it; its hot reload logs that its socket failed. The gateway and relay
+    need a `/preview` WebSocket route first. Preview-host links in the chat are not labeled
+    *sandbox*: the agent never learns the host (it is minted by the api), so its links read
+    `localhost:<port>`, which `LinkHostContext` already shows beside them.
+  - The on-box sign-off (a cookieless second request for a fetched `.js` gets 404 through
+    Cloudflare) is still to run.
 - Stop and Delete in the session's menu; the context meter fed from the proxy's usage.
 - A link the agent writes is shown with its host beside it, so a convincing https link
   cannot pass as a box link.
