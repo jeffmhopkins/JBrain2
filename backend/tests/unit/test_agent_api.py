@@ -7607,3 +7607,40 @@ def test_read_pdf_is_named_only_to_a_persona_offered_it() -> None:
     # A box whose registry dropped it offers it to nobody.
     empty = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(agent_registry={})))
     assert not _holds_read_pdf(empty, jerv)  # type: ignore[arg-type]
+
+
+def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+) -> None:
+    """A replay never shows a PDF's page pictures again, so the follow-up's prompt diverges
+    where they sat. In the owner's message, ahead of a book's text, that re-read the book
+    (166k tokens, 2027-01-02); after everything the turn records, it re-reads nothing."""
+    import pymupdf
+
+    from jbrain.agent.attachment_content import PDF_PICTURES_NOTE
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
+    fake = cast(FakeLlmClient, router._clients["local"])
+    doc = pymupdf.open()
+    doc.new_page()  # a cover with no text of its own: pictured
+    doc.new_page().insert_text((72, 72), "chapter one")
+    chat_blobs.data["sha-pdf"] = doc.tobytes()
+    info = AttachmentInfo("p1", "book.pdf", "application/pdf", 10, "sha-pdf", "general")
+    chat_attachments.add(info)
+    resp = client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "read my book", "attachment_ids": ["p1"]},
+    )
+    assert resp.status_code == 200
+    messages = fake.stream_calls[0]["messages"]
+    last = messages[-1]
+    assert last.text == PDF_PICTURES_NOTE and len(last.images) == 1
+    owner = next(m for m in messages if getattr(m, "text", "").startswith("read my book"))
+    assert "chapter one" in owner.text and not owner.images
+    assert messages.index(owner) < len(messages) - 1

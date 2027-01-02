@@ -44,10 +44,11 @@ _log = logging.getLogger(__name__)
 # How many attachment ids one turn may reference — a graceful cap mirrored by the
 # request validator. Keeps a turn from ballooning the context with dozens of files.
 MAX_ATTACHMENTS_PER_TURN = 10
-# Per PDF, how many pages are drawn as pictures. Their text always comes along too; the text
-# of the pages after them comes while it fits `pdf_text_chars` (owner, 2027-01-02: "with 1
-# million [context] we should be able to actually load all of this book", after a 340-page
-# book reached jerv as its first ten pages and jerv spent minutes OCRing the rest).
+# Per PDF, how far in its pages are drawn as pictures, and only those with no text of their
+# own (a scan, a cover, a plate): a page's text is exact, and a picture of it is a copy the
+# replay never shows again. The text of every page comes while it fits `pdf_text_chars`
+# (owner, 2027-01-02: "with 1 million [context] we should be able to actually load all of
+# this book", after a 340-page book reached jerv as its first ten pages).
 MAX_PDF_PAGES = 10
 # Prose runs nearer 4 characters a token; 3.5 is on the high side for English, and text past
 # ASCII is costed higher again (`pdfpages.text_cost`), so a book sized with it is not put into
@@ -66,6 +67,12 @@ MAX_PDF_TEXT_CHARS = 800_000
 # The overall image cap for one turn (images from images + PDF pages combined), so a
 # handful of multi-page PDFs can't exceed what the vision model should receive.
 MAX_IMAGES_PER_TURN = 20
+# The words on the message that carries a turn's PDF page pictures (api.agent), after
+# everything the turn records, so a follow-up's prompt diverges from this one only there.
+PDF_PICTURES_NOTE = (
+    "[The pictures here are the pages of the attached PDF that carry no text of their own;"
+    " the text of the rest is above.]"
+)
 # Pages render at this zoom (1.0 = 72 dpi); ~1.5x keeps text legible without bloating
 # the base64 payload.
 _PDF_RENDER_ZOOM = 1.5
@@ -89,7 +96,7 @@ class _Converted:
 def pdf_text_budget(context_window: int | None, context_used: int | None) -> int:
     """How many characters of PDF text a turn may take: half the window, less what the chat
     already fills and a headroom, capped at `MAX_PDF_TEXT_CHARS`. 0 with no window known, so
-    such a caller gets only the pages drawn as pictures, as before."""
+    such a caller gets only the first MAX_PDF_PAGES pages' text, as before."""
     if not context_window:
         return 0
     used = max(0, context_used or 0)
@@ -194,8 +201,8 @@ def _media_block(info: AttachmentInfo, *, kind: str, transcribe_enabled: bool) -
 
 
 def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Converted:
-    """The first MAX_PDF_PAGES pages (within the remaining image budget) as PNG images for
-    vision, with their text. The pages after them are read in an isolated worker
+    """The text of the first MAX_PDF_PAGES pages, and (within the remaining image budget) a PNG
+    picture of each of them that has none. The pages after them are read in an isolated worker
     (`_pdf_rest`). Synchronous PyMuPDF work — the caller runs it via asyncio.to_thread."""
     images: list[LlmImage] = []
     text_blocks: list[str] = []
@@ -205,12 +212,12 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
         total = doc.page_count
         for number in range(1, min(total, MAX_PDF_PAGES) + 1):
             page = doc.load_page(number - 1)
-            if len(images) < image_budget:
-                png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
-                images.append(LlmImage(media_type="image/png", data=_b64(png)))
             page_text = cut_page_text(page.get_text("text").strip())  # type: ignore[no-untyped-call]
             if not page_text:
                 textless.append(number)
+                if len(images) < image_budget:
+                    png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
+                    images.append(LlmImage(media_type="image/png", data=_b64(png)))
                 continue
             # The id rides the first label written, so a PDF whose first page is a scan or a
             # cover still names it.
@@ -264,10 +271,7 @@ async def _pdf_rest(
             " don't answer about those pages before you have."
         )
     elif total > drawn:
-        blocks.append(
-            f"[{info.filename}]: the text of all {total} pages is above; pages 1-{drawn} are"
-            " also shown as pictures."
-        )
+        blocks.append(f"[{info.filename}]: the text of all {total} pages is above.")
     if textless:
         blocks.append(textless_note(info.filename, textless))
     return blocks, spent
@@ -531,7 +535,7 @@ async def build_attachment_content(
     `inline_video_ids` are videos the caller sends inline, whose note rides their anchor
     instead, so they get none here.
 
-    `pdf_text_chars` (`pdf_text_budget`) is how much PDF text past the pages drawn as pictures
+    `pdf_text_chars` (`pdf_text_budget`) is how much PDF text past the first pages
     the turn's window has room for, shared by the turn's PDFs in order; `can_read_pdf` (the
     turn holds `read_pdf`) lets the note on what is left point at it.
     """

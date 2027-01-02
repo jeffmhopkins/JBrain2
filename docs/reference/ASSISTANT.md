@@ -1785,8 +1785,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reads no KB data and surfaces no card — jerv reports the text directly.
 
   **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
-  ten pages, and jerv spent minutes OCRing the rest). The attaching turn shows the first
-  `MAX_PDF_PAGES` (10) pages as pictures with their text, then the text of the pages after them
+  ten pages, and jerv spent minutes OCRing the rest). The attaching turn carries the text of the
+  first `MAX_PDF_PAGES` (10) pages, a picture of each of those with no text of its own (in a
+  message of its own after everything the turn records: the replay never shows a picture again,
+  so a follow-up's prompt diverges only there, where one in the owner's message, ahead of a
+  book, re-read the book), then the text of the pages after them
   as far as the turn's window has room for (`attachment_content.pdf_text_budget`: half the
   window, less what the chat already fills and a 32k headroom, at 3.5 characters a token, with
   a character past ASCII costed five by `pdfpages.text_cost`). A whole book goes in on a 1M

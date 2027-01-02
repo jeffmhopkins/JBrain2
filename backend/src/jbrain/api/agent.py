@@ -66,6 +66,7 @@ from jbrain.agent.asktools import split_candidates
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
     MAX_IMAGES_PER_TURN,
+    PDF_PICTURES_NOTE,
     anchored_image_content,
     build_attachment_content,
     carry_forward_content,
@@ -2227,7 +2228,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # model can't see. The attachment's id still rides in attach_text, so the model
     # can look at it (analyze_image) BY REFERENCE without the bytes; a vision-capable
     # route keeps the images inline as before.
-    images = content.images if can_see_images else []
+    images = list(content.direct_images) if can_see_images else []
+    # A PDF's page pictures ride their own message after everything the turn records. The
+    # replay never shows them again, so wherever they sat the follow-up's prompt diverged:
+    # in the final message, ahead of a whole book's text, a follow-up re-read the book
+    # (166k tokens, owner, 2027-01-02). After it, the book stays in the cached prefix.
+    pdf_pictures = list(content.other_images) if can_see_images else []
     # An image attached THIS turn goes straight to its cache-stable home (the owner's
     # sloth conversation, 2026-08-23: the old shape paid the vision encode a second
     # time on the very next turn when the anchor moved the image into history). The
@@ -2265,7 +2271,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             )
             final_videos = ()
             if live_note_images:
-                images = content.other_images  # the direct images now ride the anchor
+                images = []  # the direct images now ride the anchor
     # Keep the chat's earlier images in view (docs/reference/ASSISTANT.md): history is
     # text-only, so a follow-up like "re-evaluate the picture" otherwise can't see an image
     # from a prior turn and must delegate to analyze_image. When the turn model can see,
@@ -2438,6 +2444,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         *volatile,
         conversation[-1],
     ]
+    # The turn's own message, which the pictures below may follow.
+    owner_message = own_blocks[-1]
+    if pdf_pictures:
+        pictures = UserMessage(text=PDF_PICTURES_NOTE, images=tuple(pdf_pictures))
+        own_blocks.append(pictures)
+        unrecorded.append(pictures)
     conversation = [*conversation[:-1], *own_blocks]
     # This turn's own user-side messages exactly as sent, recorded with the turn so the next
     # one replays them in place (`history_replay.build`): without them the follow-up's prompt
@@ -2611,7 +2623,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             if isinstance(m, UserMessage)
         ]
         if widget_ask:
-            untrusted.append(conversation[-1])
+            untrusted.append(owner_message)
         seen_sites = (
             url_provenance.seeded(conversation, seen_seed, skip=untrusted) if untrusted else None
         )
