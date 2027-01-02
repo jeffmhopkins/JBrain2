@@ -683,3 +683,47 @@ def test_a_trickled_body_stops_once_the_preview_is_off_or_too_long(
     monkeypatch.setattr(preview, "STREAM_S", 0.0)
     rig.gateway.reply = httpx.Response(200, content=b"late")
     assert rig.fetch(host, cookie).content == b""
+
+
+def test_a_location_urlsplit_refuses_is_dropped_and_costs_no_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    rig.gateway.reply = httpx.Response(302, headers={"location": "http://[x/"})
+    for _ in range(preview.CONNS_PER_SESSION + 1):
+        resp = rig.fetch(host, cookie)
+        assert resp.status_code == 302 and "location" not in resp.headers
+    assert preview.previews_of(rig.app).gate(SID)._value == preview.CONNS_PER_SESSION
+
+
+def test_an_unexpected_failure_still_gives_the_slot_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("bug")
+
+    rig.gateway.handler = boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        rig.fetch(host, cookie)
+    assert preview.previews_of(rig.app).gate(SID)._value == preview.CONNS_PER_SESSION
+
+
+def test_with_every_slot_held_a_request_waits_then_is_answered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(preview, "SLOT_WAIT_S", 0.01)
+    rig = Rig(monkeypatch)
+    host, cookie = rig.signed()
+    gate = preview.previews_of(rig.app).gate(SID)
+    gate._value = 0
+    assert rig.fetch(host, cookie).status_code == 503
+    # Each TestClient call runs its own loop, and a semaphore that waited is bound to one.
+    previews = preview.previews_of(rig.app)
+    previews._gates.pop(SID)
+    previews.gate(SID)._value = 0
+    assert rig.client.get(f"/api/coder/sessions/{SID}/preview").json()["listening"] == []
+    # Turning it on again starts a fresh origin with fresh slots.
+    host, cookie = rig.signed()
+    assert rig.fetch(host, cookie).status_code == 200

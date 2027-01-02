@@ -74,6 +74,8 @@ CONNS_PER_SESSION: Final = 6
 # A response longer than this is cut: the liveness checks run per request, so a dev server
 # that trickles a body must not keep one flowing after the preview is off.
 STREAM_S: Final = 120.0
+# How long a request waits for one of those slots before it is answered without one.
+SLOT_WAIT_S: Final = 10.0
 # The gateway's and relay's own refusals on a probe: nothing to call "serving".
 _NOT_SERVING: Final = frozenset({400, 401, 403, 429, 502})
 _PROBE_TIMEOUT: Final = httpx.Timeout(3.0, connect=2.0)
@@ -190,9 +192,12 @@ class Previews:
             checked_at=time.monotonic(),
         )
         self.by_sid[sid] = preview
+        # A fresh origin starts with fresh slots; requests in flight keep the old gate.
+        self._gates.pop(sid, None)
         return preview, enter
 
     def turn_off(self, sid: str) -> bool:
+        self._gates.pop(sid, None)
         return self.by_sid.pop(sid, None) is not None
 
     def by_slug(self, slug: str) -> Preview | None:
@@ -287,17 +292,17 @@ _NOTICES: Final = {
 }
 
 
-def _notice(kind: str) -> Response:
+def _notice(kind: str, frame_origin: str | None = None) -> Response:
     """What the frame shows in place of the page when it cannot have one (the plan's "the
     Preview tab says so"): fixed words, no script, nothing from the sandbox."""
     page = (
         '<!doctype html><meta charset="utf-8"><body style="font:14px system-ui;'
         f'color:#555;margin:24px">{_NOTICES[kind]}</body>'
     )
-    headers = {
-        **_NO_STORE,
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
-    }
+    policy = "default-src 'none'; style-src 'unsafe-inline'"
+    if frame_origin is not None:
+        policy += f"; frame-ancestors {frame_origin}"
+    headers = {**_NO_STORE, "Content-Security-Policy": policy}
     return Response(page, status_code=404, media_type="text/html", headers=headers)
 
 
@@ -340,16 +345,29 @@ async def _listening(deps: CoderDeps, previews: Previews, row: Any) -> list[int]
     gate = previews.gate(row.sid)
 
     async def probe(client: httpx.AsyncClient, port: int) -> int | None:
-        async with gate:
-            try:
-                resp = await client.head(f"{base}/preview/{port}/", headers=headers)
-            except httpx.HTTPError:
-                return None
+        if not await _take(gate):
+            return None
+        try:
+            resp = await client.head(f"{base}/preview/{port}/", headers=headers)
+        except httpx.HTTPError:
+            return None
+        finally:
+            gate.release()
         return None if resp.status_code in _NOT_SERVING else port
 
     async with deps.gateway_client(timeout=_PROBE_TIMEOUT) as client:
         found = await asyncio.gather(*(probe(client, port) for port in PORTS))
     return [port for port in found if port is not None]
+
+
+async def _take(gate: asyncio.Semaphore) -> bool:
+    """One of the session's slots, or False once SLOT_WAIT_S has passed without one."""
+    try:
+        async with asyncio.timeout(SLOT_WAIT_S):
+            await gate.acquire()
+    except TimeoutError:
+        return False
+    return True
 
 
 def _state(preview: Preview | None) -> dict[str, Any]:
@@ -484,11 +502,15 @@ def _enter(request: Request, preview: Preview, host: str) -> Response:
 def _location(value: str, host: str) -> str | None:
     """A redirect that stays on the preview host, as a path; None for anywhere else. A dev
     server names itself `localhost`, so that host is read as this one."""
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+        hostname = parts.hostname
+    except ValueError:  # an unbalanced `[`: httpx takes it, urlsplit does not
+        return None
     if parts.scheme or parts.netloc:
         if parts.scheme not in ("http", "https"):
             return None
-        if parts.netloc.lower() != host and parts.hostname not in ("localhost", "127.0.0.1"):
+        if parts.netloc.lower() != host and hostname not in ("localhost", "127.0.0.1"):
             return None
         value = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     if not value.startswith("/") or value.startswith("//") or "\\" in value:
@@ -543,7 +565,7 @@ async def serve(request: Request, slug: str, path: str = "") -> Response:
     cookie = request.cookies.get(COOKIE, "")
     if not cookie and preview.cookie_digest is not None and _framed_page(request):
         # Signed in a moment ago, yet the frame's load after the redirect carries no cookie.
-        return _notice("refused")
+        return _notice("refused", preview.frame_origin)
     if (
         preview.cookie_digest is None
         or not cookie
@@ -586,26 +608,33 @@ async def _forward(
         target += f"?{query}"
     previews = previews_of(request.app)
     gate = previews.gate(preview.sid)
-    await gate.acquire()
-    client = deps.gateway_client(timeout=_TIMEOUT)
+    if not await _take(gate):
+        return Response("the preview is busy", status_code=503, headers=_NO_STORE)
+    client: httpx.AsyncClient | None = None
+    upstream: httpx.Response | None = None
     try:
+        client = deps.gateway_client(timeout=_TIMEOUT)
         upstream = await client.send(
             client.build_request(request.method, target, headers=headers, content=body),
             stream=True,
         )
+        answer = _response_headers(upstream, host, preview)
     # httpx parses a redirect's Location even when not following it, so a sandbox can
     # answer with one it refuses (InvalidURL): that is the dev server failing, not the api.
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        await client.aclose()
-        gate.release()
+        await _close(gate, upstream, client)
         log.warning("coder.preview_failed", sid=preview.sid, error=type(exc).__name__)
         return Response("the preview did not answer", status_code=502, headers=_NO_STORE)
+    except BaseException:
+        await _close(gate, upstream, client)
+        raise
+    live = upstream
 
     async def relay() -> AsyncIterator[bytes]:
         sent = 0
         deadline = time.monotonic() + STREAM_S
         try:
-            async for chunk in upstream.aiter_raw():
+            async for chunk in live.aiter_raw():
                 sent += len(chunk)
                 if sent > RESPONSE_CAP:
                     log.warning("coder.preview_over_cap", sid=preview.sid)
@@ -616,20 +645,25 @@ async def _forward(
         except httpx.HTTPError:
             return
         finally:
-            await upstream.aclose()
-            await client.aclose()
+            await live.aclose()
 
     async def done() -> None:
-        await upstream.aclose()
-        await client.aclose()
-        gate.release()
+        await _close(gate, live, client)
 
-    return _Relayed(
-        relay(),
-        done,
-        status_code=upstream.status_code,
-        headers=_response_headers(upstream, host, preview),
-    )
+    return _Relayed(relay(), done, status_code=live.status_code, headers=answer)
+
+
+async def _close(
+    gate: asyncio.Semaphore, upstream: httpx.Response | None, client: httpx.AsyncClient | None
+) -> None:
+    """The slot back first, whatever closing the connection then does."""
+    gate.release()
+    try:
+        if upstream is not None:
+            await upstream.aclose()
+    finally:
+        if client is not None:
+            await client.aclose()
 
 
 class _Relayed(StreamingResponse):
