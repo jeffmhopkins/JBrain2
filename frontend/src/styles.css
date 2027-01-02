@@ -1779,14 +1779,15 @@ button.chip-ask {
 
 /* About five rows tall, then it scrolls inside itself. The two-layer background is a scroll
    shadow: the surface-colored covers ride the content (local) and hide the shadows (scroll)
-   at either end, so a shadow shows only where there is more to scroll to. */
+   at either end, so a shadow shows only where there is more to scroll to. No
+   `overscroll-behavior: contain`: Chrome applies it to a list too short to scroll, so a swipe
+   on one never reached the sheet, and the Disk cache tab, mostly lists, could not scroll. */
 .ctxs-list {
   list-style: none;
   margin: 0;
   padding: 0;
   max-height: 360px;
   overflow-y: auto;
-  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: var(--r-input);
   background:
