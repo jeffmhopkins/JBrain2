@@ -298,6 +298,15 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onConversation).toHaveBeenCalledWith("hello", []);
   });
 
+  it("puts the keyboard away on a tapped Send", () => {
+    render(box());
+    const input = composer();
+    input.focus();
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).not.toBe(input);
+  });
+
   it("shows the mic from a held Stop while jerv answers, and a tap still stops", () => {
     const onStop = vi.fn();
     render(box({ busy: true, onStop }));

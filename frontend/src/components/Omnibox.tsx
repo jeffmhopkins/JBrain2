@@ -27,6 +27,7 @@ import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
 import { type LiveShown, placePhrase, showLive, typedOverLive } from "../dictation";
 import { useGrowBox } from "../growBox";
+import { useBlurOnKeyboardClose } from "../keyboardClose";
 import { MarkupSheet } from "../markup/MarkupSheet";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
@@ -495,6 +496,7 @@ export function Omnibox({
 
   // The mode too: each has its own placeholder, and an empty box is as tall as that needs.
   useGrowBox(inputRef, `${seg.mode}\n${text}`);
+  useBlurOnKeyboardClose(inputRef);
 
   // Entering edit mode loads the note body; leaving it restores blank capture.
   const meta = MODES[seg.mode];
@@ -586,6 +588,9 @@ export function Omnibox({
     };
   }, []);
   function tapSend() {
+    // The message is away, so the keyboard goes with it (owner, 2027-01-02); a tap in the box
+    // brings it back for the next one.
+    inputRef.current?.blur();
     if (dictation.state === "off" && dictation.writing === 0) {
       send();
       return;
