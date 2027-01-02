@@ -136,6 +136,12 @@ _COOKIE_FREE_GET_PREFIXES = (
 )
 
 
+# The Coder preview host (jbrain.coder.preview): a sandbox page's own requests, authed by the
+# preview's own cookie, never the session. Whatever session cookie the browser attaches is
+# never read there and never forwarded.
+_COOKIE_FREE_PREFIX = "/__coder_preview/"
+
+
 def cookie_free_get(path: str) -> bool:
     return path in _COOKIE_FREE_GET_PATHS or path.startswith(_COOKIE_FREE_GET_PREFIXES)
 
@@ -156,7 +162,9 @@ class SameSiteGuard:
             return
         is_ws = scope["type"] == "websocket"
         method = None if is_ws else scope["method"]
-        if method in ("GET", "HEAD") and cookie_free_get(scope["path"]):
+        if scope["path"].startswith(_COOKIE_FREE_PREFIX) or (
+            method in ("GET", "HEAD") and cookie_free_get(scope["path"])
+        ):
             await self.app(scope, receive, send)
             return
         if refusal_reason(headers, method, scope["path"]) is not None:
