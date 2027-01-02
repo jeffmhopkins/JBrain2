@@ -193,7 +193,9 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    The owner's location is never put into a URL unless the owner typed it.
 4. **Bounded fetches.** JSON, text, or a PNG, JPEG, WebP or GIF picture told by its first bytes
    (since 2027-01-02, so a webcam's still refreshes with the run), at most 2 MB a source, per-host throttling
-   (`host_throttle`), a per-run wall clock, one run per widget at a time (taps coalesce).
+   (`host_throttle`), a per-run wall clock, one run per widget at a time (taps coalesce). A live
+   camera is grabbed through its stream's own snapshot address (a player's `poster`), never by
+   reading the video.
 5. **Fetched text never steers Dave unescaped.** Alert words come from `alert_template` with
    fields cleaned (letters, digits, `.-_ `) and capped at 40 characters each; a woken turn sees
    the result as data inside the boundary (`briefs.neutralize_boundary`) and runs narrowed to
@@ -206,8 +208,9 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    can't see it; the row carries the chat's domain; `chat_widgets` gets its RLS isolation test.
 7. **A widget may read the chat's own files** (`files`, added 2026-12-27), by the argument that
    already lets it load the pad: the sandbox is offline, the URLs are literal and fixed at save,
-   and a slot is filled only from the owner's own control values, so nothing a file holds can
-   change what leaves the box. A file must be this chat's own (an upload or a `save_file`
+   and a slot is filled only from the owner's own control values (or, for the reserved
+   `{now}` in a query, the run's Unix seconds, since 2027-01-02: a CDN held a live cam's
+   thumbnail address for hours), so nothing a file holds can change what leaves the box. A file must be this chat's own (an upload or a `save_file`
    download whose row names this chat; another chat's file of the same domain is a miss), and
    is read under the chat's attachment context, so a domain it can't see stays out. Naming or
    changing the files is in the digest and asks from any but a clean owner turn, as the pad

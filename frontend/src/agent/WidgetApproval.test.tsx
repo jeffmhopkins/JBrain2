@@ -63,6 +63,14 @@ describe("widget_approval card", () => {
     expect(allow).toHaveBeenCalledWith("s1", "w1", DIGEST);
   });
 
+  it("says a {now} in an address is the run's time", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    const cam = "https://preview.resortcams.com/thumbnail?streamname=beechbase.stream&_={now}";
+    const sources = [{ name: "cam.jpg", url: cam, added: true }];
+    render(<ToolView payload={view({ ...base, sources })} />);
+    expect(screen.getByText(/is the time of each run/)).toBeTruthy();
+  });
+
   it("shows what each address answered on the save's try", async () => {
     vi.spyOn(api, "widget").mockResolvedValue(state());
     const tried = {

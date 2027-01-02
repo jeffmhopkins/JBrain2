@@ -1733,7 +1733,7 @@ async def fetch_sources(
     filled = widget.values if values is None else values
 
     async def one(source: Source) -> Fetched:
-        url = fill_url(source.url, filled)
+        url = fill_url(source.url, filled, now)
         try:
             got = await fetcher.fetch_file(
                 url, max_bytes=MAX_SOURCE_BYTES, page_bytes=MAX_SOURCE_BYTES

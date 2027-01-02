@@ -2196,10 +2196,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v19: widget desk puts its latest values on the desk; its big view is a named canvas.
         # v20: a picture can be a source (a webcam's newest still); a helper's text write-ups.
         # v21: every few hours until a day, one OK (the card's Allow after outside text).
+        # v22: {now} in a source's query busts a CDN's cache with the run's clock.
         "widget.tool": (
             "widget",
-            21,
-            "2328b18ce09013638f115579f033dfad3f9921ee71cc99a296c15f79d96e64ba",
+            22,
+            "f65b980a369e37046a5ec0d428352f4bf1d960918e96e06b461e5e66c4289d99",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

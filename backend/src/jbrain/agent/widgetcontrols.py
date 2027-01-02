@@ -16,6 +16,7 @@ import contextlib
 import math
 import re
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any, Final
 from urllib.parse import quote, urlsplit
 
@@ -42,6 +43,9 @@ MIN_STEP: Final = 1e-6
 INPUT_NAME_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,23}")
 ACTION_RE: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 SLOT_RE: Final = re.compile(r"\{([^{}]*)\}")
+# Filled by the box, never an input: a fixed still address sits in a CDN's cache for hours
+# (resortcams.com's live thumbnail, 2027-01-02), so the run's own clock busts it.
+NOW_SLOT: Final = "now"
 
 Control = dict[str, Any]
 
@@ -128,6 +132,8 @@ def _input(item: Mapping[str, Any], kind: str) -> Control:
         raise ControlError(
             f"input name {name!r} must be 1 to 24 lowercase letters, digits and _, like radius."
         )
+    if name == NOW_SLOT:
+        raise ControlError(f"input name {NOW_SLOT!r} is the run's clock; pick another name.")
     base: Control = {
         "type": kind,
         "name": name,
@@ -290,8 +296,13 @@ def check_slots(url: str, controls: Sequence[Control]) -> list[str]:
         return []
     if "{" in urlsplit(url).netloc:
         raise ControlError("puts a slot in the host; a slot fills the path or query only.")
+    parts = urlsplit(url)
+    if any(NOW_SLOT in SLOT_RE.findall(piece) for piece in (parts.path, parts.fragment)):
+        raise ControlError(f"puts {{{NOW_SLOT}}} outside the query; it only busts a cache.")
     declared = inputs_of(controls)
     for slot in slots:
+        if slot == NOW_SLOT:
+            continue
         control = declared.get(slot)
         if control is None:
             raise ControlError(f"fills {{{slot}}}, which is no input of this widget.")
@@ -312,10 +323,11 @@ def _text(value: object) -> str:
     return str(value)
 
 
-def fill_url(url: str, values: Mapping[str, Any]) -> str:
+def fill_url(url: str, values: Mapping[str, Any], now: datetime) -> str:
     """The address with each slot filled from checked values, every one percent-encoded so a
-    choice can only ever be one path or query piece."""
-    return SLOT_RE.sub(lambda m: quote(_text(values[m.group(1)]), safe=""), url)
+    choice can only ever be one path or query piece, and {now} with the run's Unix seconds."""
+    filled = {**values, NOW_SLOT: int(now.timestamp())}
+    return SLOT_RE.sub(lambda m: quote(_text(filled[m.group(1)]), safe=""), url)
 
 
 def fill_message(message: str, values: Mapping[str, Any]) -> str:
