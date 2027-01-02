@@ -535,19 +535,53 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS, di
   // one way, a quarter round when that way won't dig, till level with it. Trial 64
   // (2027-01-02) stood 4 under its own crafting table and every walk there was "stuck":
   // a hop to its own column is no move, and a climb needs a face ahead.
+  // No face any way (open cave all round, trial 66): a block jumped up onto, under its own
+  // feet, as a player towers. Only with a plain block and open air over its head.
+  const pillarStart = (b, pos, tick) => {
+    const at = { x: Math.floor(pos.x), y: R.feetY(pos.y), z: Math.floor(pos.z) };
+    const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+    const spot = { ...at, dim: b.dimension.id };
+    const mayPlace = protect.loaded && R.inWindow(protect.center, spot) && !R.isProtected(spot, protectedPoints(b));
+    if (!plainSlot(b) || !mayPlace || !R.passable(idAt({ ...at, y: at.y + 2 })) || R.passable(idAt({ ...at, y: at.y - 1 }))) return "stuck";
+    b.stopMoving();
+    s.up.pillar = { ...at, at: tick, jumpAt: -Infinity };
+    return null;
+  };
+  const pillarStep = (b, pos, tick) => {
+    const u = s.up;
+    const pl = u.pillar;
+    const idAt = (l) => b.dimension.getBlock(l)?.typeId;
+    if (!R.passable(idAt(pl))) {
+      // Down, and on top of it: the stair's headings are tried again from a level up.
+      if (R.feetY(pos.y) >= pl.y + 1 || tick - pl.at > R.PILLAR_TICKS) Object.assign(u, { pillar: null, h: 0, steps: u.steps + 1 });
+      return null;
+    }
+    if (tick - pl.at > R.PILLAR_TICKS) return "stuck";
+    if (pos.y >= pl.y + R.PILLAR_RISE) {
+      const slot = plainSlot(b);
+      if (!slot) return "stuck";
+      toHotbar(b, slot.slot);
+      b.useItemInSlotOnBlock(b.selectedSlotIndex, { x: pl.x, y: pl.y - 1, z: pl.z }, Direction.Up);
+    } else if (tick - pl.jumpAt >= R.PILLAR_JUMP_TICKS) {
+      pl.jumpAt = tick;
+      b.jump();
+    }
+    return null;
+  };
   const upStep = (b, pos, tick) => {
     const u = s.up;
     const feet = R.feetY(pos.y);
     const turn = () => {
       b.stopBreakingBlock?.();
       Object.assign(u, { h: u.h + 1, climb: null, to: null });
-      return u.h >= u.order.length ? "stuck" : null;
+      return u.h >= u.order.length ? pillarStart(b, pos, tick) : null;
     };
     if (feet >= target.y - 1 || u.steps >= R.UP_STEPS) {
       s.up = null;
       Object.assign(s, { hop: null, move: null, tries: 0, turn: firstTurn, len: R.HOP_MAX, climbs: 0 });
       return null;
     }
+    if (u.pillar) return pillarStep(b, pos, tick);
     if (u.climb) {
       const r = climbStep(b, u.climb, tick);
       if (r === "fail") return turn();
@@ -3276,6 +3310,8 @@ const ops = {
       const settling = !obs.home && !st.settle && !obs.running && !died && !st.leave && !st.in_hole;
       if (settling && Object.keys(obs.inv ?? {}).some(R.isHomeBed)) obs.home_spot = homeSpotNear(b);
       next = Routine.decide(obs, st, q.winding_down);
+      // Where a walk began, for what it gained if it fails (Routine.learn).
+      if (next.verb === "go_to" && obs.pos) next.from = { x: obs.pos.x, y: obs.pos.y, z: obs.pos.z };
       // A wait is the routine choosing to stay: walks around it (home after a flee)
       // aren't a back-and-forth.
       if (next.verb === "wait") st.walks = 0;

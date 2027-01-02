@@ -91,6 +91,9 @@ export const REST_MAX_TICKS = 2400;
 // by its bed four times, walked back to rest each time, and died four times. Tries of
 // that hole before it is healed again.
 export const SHOT_HOLES = 3;
+// A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
+export const WALK_GAIN = 4;
+export const CRAWLS_MAX = 6;
 // The pack's holeDaylight (bot_rules HOLE_OUT_TICKS to 11000): a hole begun then rests.
 export const SHOT_FROM = 2000;
 export const SHOT_UNTIL = 11000;
@@ -1037,6 +1040,13 @@ export const learn = (s, answer, st) => {
   const outcome = String(answer.outcome || answer.why || "");
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
+  // A walk that failed well on its way (a stair dug part way up, trial 66) is sent again,
+  // no fault, a few times: three such tries stopped a bot climbing home from a mine.
+  if (s.verb === "go_to" && status !== "done" && !outcome.startsWith("busy with") && gained(s, answer) >= WALK_GAIN && (st.crawls ?? 0) < CRAWLS_MAX) {
+    st.crawls = (st.crawls ?? 0) + 1;
+    return;
+  }
+  if (s.verb === "go_to" && status === "done") st.crawls = 0;
   st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
   // Out of a cave by the walk home, whose end has home's height: climbs allowed, as the
   // pickaxe is still whole. Its own count, not the walks' faults: one it can't make stops
@@ -1497,6 +1507,15 @@ const learnWall = (s, answer, st, status, outcome) => {
   } else {
     st.wall_tried = true;
   }
+};
+
+/** How much nearer its goal a walk ended than it began (`s.from`, set as it was sent). */
+const gained = (s, answer) => {
+  const to = s.args ?? {};
+  const a = answer.at;
+  if (!s.from || !a || !Number.isFinite(Number(to.x)) || !Number.isFinite(Number(a.x))) return 0;
+  const d = (p) => Math.hypot(p.x - to.x, to.y === undefined ? 0 : p.y - to.y, p.z - to.z);
+  return d(s.from) - d(a);
 };
 
 const fail = (st, why) => {

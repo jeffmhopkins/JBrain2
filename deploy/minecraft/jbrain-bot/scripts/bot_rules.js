@@ -545,6 +545,11 @@ export const HEADINGS4 = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 export const UP_STEPS = 24;
 // A stair step's own time: three blocks dug, by hand at worst, and the step.
 export const UP_STEP_TICKS = 500;
+// A tower step: how high off its block the bot is before one goes under it, how often it
+// jumps for it, and how long a step may take.
+export const PILLAR_RISE = 1.05;
+export const PILLAR_JUMP_TICKS = 12;
+export const PILLAR_TICKS = 100;
 // How near its goal's column the bot must be for the stair up: a walk there came this close.
 export const UP_NEAR = 3;
 // One climb's digging, all three blocks and any sand or gravel that falls in.

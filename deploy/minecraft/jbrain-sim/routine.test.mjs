@@ -515,6 +515,24 @@ test("shot at and hurt, it holes up where it got away to and heals there, never 
   assert.deepEqual([cut.shot_hole, cut.fails], [true, 0]);
 });
 
+test("a walk that failed well on its way is sent again with no fault, a few times", () => {
+  const st = state();
+  const walk = { ...r.step("go_to", { x: 100.5, y: 100, z: 200.5 }), from: { x: 110, y: 70, z: 200 } };
+  r.learn(walk, { status: "failed", outcome: "stuck", at: { x: 104, y: 84, z: 200 } }, st);
+  assert.deepEqual([st.fails, st.crawls], [0, 1]);
+  // No nearer, or no start known: a fault as before.
+  r.learn(walk, { status: "failed", outcome: "stuck", at: { x: 110, y: 70, z: 200 } }, st);
+  assert.equal(st.fails, 1);
+  r.learn(r.step("go_to", { x: 100.5, y: 100, z: 200.5 }), { status: "failed", outcome: "stuck", at: { x: 100, y: 99, z: 200 } }, st);
+  assert.equal(st.fails, 2);
+  // Past CRAWLS_MAX running, they count; a walk done starts them over.
+  const many = state({ crawls: r.CRAWLS_MAX });
+  r.learn(walk, { status: "failed", outcome: "stuck", at: { x: 104, y: 84, z: 200 } }, many);
+  assert.equal(many.fails, 1);
+  r.learn(walk, { status: "done", outcome: "arrived", at: { x: 100.5, y: 100, z: 200.5 } }, many);
+  assert.equal(many.crawls, 0);
+});
+
 test("a rest eats first when it is too hungry to heal, and none without food", () => {
   const st = state();
   const fed = obs({ health: 5, hunger: 12, inv: { stone_pickaxe: 1, bread: 3 } });

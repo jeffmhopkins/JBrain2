@@ -1526,6 +1526,14 @@ sleep in a bed at all.
     sight by day, it now makes its camp tools first (a table where it stands, a wooden
     sword, then a pickaxe), before the day's look for sheep; never a walk out for wood,
     which still waits for the spare hours.
+    Trial 66 (seed 406252528) made its sword first, then its bed and walled home on day
+    one, slept, and dug 4 mines with no deaths. Then a mine's way back left it in an
+    open cave 29 under home; its stair up climbed 13 blocks in two walks, but each walk
+    that gained ground still counted as a failure, and three stopped the run. A failed
+    walk that ended 4 or more blocks nearer its goal is now sent again with no fault (6
+    times running at most), and a stair up with no wall to dig into any way towers up
+    on blocks under its own feet, as a player does. Checked live in that cave: 16 up to
+    its home in one walk.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
