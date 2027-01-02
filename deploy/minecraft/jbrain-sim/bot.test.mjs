@@ -343,6 +343,31 @@ const direct = () => {
 };
 const toDirect = () => loops(R.DETOUR_TURNS.length + 1);
 
+test("a read in a chunk not yet loaded is waited out a moment, not the task's end", () => {
+  const bot = direct();
+  bot.straight = true;
+  const move = bot.moveToLocation.bind(bot);
+  let left = 3;
+  const unloaded = "Trying to access location (-27.0, 319.0, -270.0) which is not in a chunk currently loaded and ticking.";
+  bot.moveToLocation = (loc, o) => {
+    if (left > 0) {
+      left -= 1;
+      throw new Error(unloaded);
+    }
+    return move(loc, o);
+  };
+  send({ op: "go_to", id: "g", to: { x: 40, z: 0 } });
+  for (let i = 0; i < 60 && !final("g"); i++) loops(1);
+  assert.equal(final("g").outcome, "arrived", JSON.stringify(final("g")));
+  // One that never loads still ends, saying why.
+  bot.moveToLocation = () => {
+    throw new Error(unloaded);
+  };
+  send({ op: "go_to", id: "h", to: { x: 0, z: 0 } });
+  for (let i = 0; i < R.UNLOADED_LOOPS + 20 && !final("h"); i++) loops(1);
+  assert.match(final("h").why, /not in a chunk currently loaded/);
+});
+
 test("a direct move that arrives carries the trip on, hop by hop", () => {
   const bot = direct();
   bot.straight = true;

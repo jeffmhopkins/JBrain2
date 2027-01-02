@@ -2919,6 +2919,10 @@ const loop = () => {
       } catch {}
     }
   } catch (e) {
+    // A read past the chunks loaded round the bot (trial 72: a walk to its new home's spot,
+    // three in a row, each ended by one): the area catches up in a moment, so the task waits
+    // for it a few seconds rather than fail.
+    if (task && R.UNLOADED.test(String(e?.message ?? e)) && (task.unloaded = (task.unloaded ?? 0) + 1) <= R.UNLOADED_LOOPS) return;
     const t = task;
     task = undefined;
     const b = live();

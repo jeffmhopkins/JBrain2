@@ -551,6 +551,9 @@ export const PILLAR_RISE = 1.05;
 export const PILLAR_JUMP_TICKS = 12;
 export const PILLAR_TICKS = 100;
 export const TOWER_KEEP = 4;
+// A read in a chunk not loaded and ticking, and how many loops a task waits out such reads.
+export const UNLOADED = /not in a chunk currently loaded|LocationInUnloadedChunk/;
+export const UNLOADED_LOOPS = 40;
 // Kinds a collect takes only from near its own level, and how far under its feet.
 export const SURFACE_KINDS = new Set(["dirt", "grass_block"]);
 export const SURFACE_BELOW = 3;
