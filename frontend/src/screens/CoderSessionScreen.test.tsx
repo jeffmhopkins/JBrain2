@@ -742,6 +742,36 @@ describe("CoderSessionScreen", () => {
     expect(ticket).toHaveBeenCalledWith("s1");
   });
 
+  it("splits Desktop and Terminal over the chat while running, the chat alone on Chat", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    const { container } = render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
+    const stage = container.querySelector(".coder-stage") as HTMLElement;
+    const chat = container.querySelector(".coder-split-chat") as HTMLElement;
+    expect(stage).not.toHaveClass("coder-split");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Desktop/ }));
+    const frame = await screen.findByTitle("Session desktop");
+    expect(stage).toHaveClass("coder-split");
+    expect(frame.closest(".coder-split-top")).not.toBeNull();
+    // The reasoning and the composer stay in view under the desktop.
+    expect(chat).toBeVisible();
+    expect(screen.getByText("Find the loop")).toBeVisible();
+    expect(screen.getByPlaceholderText("Tell the coder…")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    expect(stage).toHaveClass("coder-split");
+    expect(chat).toBeVisible();
+    expect(screen.queryByTitle("Session desktop")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    expect(stage).not.toHaveClass("coder-split");
+    expect(chat).toBeVisible();
+  });
+
   it("shows Start again in the Desktop tab of a stopped session", async () => {
     render(
       <CoderSessionScreen
