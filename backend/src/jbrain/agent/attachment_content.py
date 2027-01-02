@@ -221,7 +221,12 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
 
 
 async def _pdf_rest(
-    blobs: BlobStore, info: AttachmentInfo, converted: _Converted, budget: int
+    blobs: BlobStore,
+    info: AttachmentInfo,
+    converted: _Converted,
+    budget: int,
+    *,
+    can_read_pdf: bool,
 ) -> tuple[list[str], int]:
     """The text after the pictured pages, as far as `budget` goes, read in the isolated
     worker (`pdfpages.text_isolated`: an uploaded or fetched PDF is untrusted, and a thread
@@ -245,7 +250,13 @@ async def _pdf_rest(
             textless.extend(read.textless)
             read_to = read.last
             spent = sum(text_cost(t) for _n, t in read.pages)
-    if read_to < total:
+    if read_to < total and not can_read_pdf:
+        # A persona without the tool is told only what it has, never to call what it lacks.
+        blocks.append(
+            f"[{info.filename}]: showing the text of pages 1-{read_to} of {total}{why}; the"
+            " rest is not in front of you."
+        )
+    elif read_to < total:
         blocks.append(
             f"[{info.filename}, id {info.id}]: the text above is pages 1-{read_to} of {total}"
             f"{why}. Pages {read_to + 1}-{total} are NOT read yet: call read_pdf with"
@@ -495,6 +506,7 @@ async def build_attachment_content(
     watch_video: bool = False,
     inline_video_ids: frozenset[str] = frozenset(),
     pdf_text_chars: int = 0,
+    can_read_pdf: bool = False,
 ) -> AttachmentContent:
     """The turn's attachments converted for the model, in request order.
 
@@ -520,7 +532,8 @@ async def build_attachment_content(
     instead, so they get none here.
 
     `pdf_text_chars` (`pdf_text_budget`) is how much PDF text past the pages drawn as pictures
-    the turn's window has room for, shared by the turn's PDFs in order.
+    the turn's window has room for, shared by the turn's PDFs in order; `can_read_pdf` (the
+    turn holds `read_pdf`) lets the note on what is left point at it.
     """
     direct_images: list[LlmImage] = []
     other_images: list[LlmImage] = []
@@ -586,7 +599,11 @@ async def build_attachment_content(
         text_blocks.extend(converted.text_blocks)
         if converted.pdf_pages is not None:
             rest, spent = await _pdf_rest(
-                blobs, info, converted, max(0, pdf_text_chars - converted.text_cost)
+                blobs,
+                info,
+                converted,
+                max(0, pdf_text_chars - converted.text_cost),
+                can_read_pdf=can_read_pdf,
             )
             text_blocks.extend(rest)
             pdf_text_chars = max(0, pdf_text_chars - converted.text_cost - spent)

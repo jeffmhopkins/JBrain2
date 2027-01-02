@@ -1779,8 +1779,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   a model reading can. jerv prefers it over `analyze_image` when it needs a
   **hallucination-proof** transcription with no description, or the text of a **scanned PDF**
   (which `analyze_image` does not read). On a PDF it OCRs only the pages with no text of their
-  own, so a scanned plate in a book costs one page; a PDF with text on every page gets a pointer
-  to `read_pdf` instead, and a file past the rasterizer's 200-page cap says where it stopped. It
+  own, so a scanned plate in a book costs one page; a PDF of at most 200 pages with text on
+  every page gets a pointer to `read_pdf` instead, and past 200 pages it says which scans it
+  cannot reach. It
   reads no KB data and surfaces no card — jerv reports the text directly.
 
   **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
@@ -1793,7 +1794,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reads on. **`read_pdf`** reads an attached PDF of this chat by page range (`first_page`,
   `last_page`), as much per call as the room left in the turn's context (`ToolContext.context`,
   which the loop updates after each step and each read adds to at once), and says where and
-  why it stopped; pages with no text of their own are named for `ocr`. The inline text and a
+  why it stopped (a turn with no room left reads nothing and says to go on next turn); a
+  persona without the tool is told only what it was shown; pages with no text of their own are named for `ocr`. The inline text and a
   turn's `read_pdf` results each stop at `MAX_PDF_TEXT_CHARS`, so the turn's replay record stays
   under `chat_replay.MAX_WIRE_CHARS` and the follow-up keeps the book. The file is untrusted:
   the text past the pictured pages, and every `read_pdf`, is read in `pdfpages`' isolated worker

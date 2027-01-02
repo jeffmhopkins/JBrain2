@@ -63,7 +63,7 @@ def _page_number(value: object, default: int) -> int | None:
         return None
     try:
         return int(value)  # type: ignore[call-overload]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -99,6 +99,14 @@ def build_pdf_read_handlers(
             else min(DEFAULT_READ_CHARS, MAX_PDF_TEXT_CHARS)
         )
         budget = max(0, min(budget, MAX_PDF_TEXT_CHARS - fill.pdf_chars))
+        if budget <= 0:
+            # A page a call past this would grow the context past its room, or the turn's
+            # record past what its replay keeps, one page at a time.
+            return (
+                f'This turn has no room left for more of "{info.filename}". Answer from what'
+                f" is read, say which pages are not, and read on from page {first} in the"
+                " next turn."
+            )
         try:
             read = await text_isolated(
                 blobs.path_for(info.sha256), first, last or None, budget, at_least_one=True

@@ -180,7 +180,7 @@ def pdf_text(
             if number - first >= MAX_TEXT_PAGES:
                 stopped = "pages"
                 break
-            if time.monotonic() > deadline:
+            if time.monotonic() > deadline and (number > first or not at_least_one):
                 stopped = "time"
                 break
             text = cut_page_text(doc[number - 1].get_text("text").strip())  # type: ignore[no-untyped-call]

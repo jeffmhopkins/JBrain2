@@ -183,11 +183,25 @@ async def test_a_scan_past_the_page_cap_says_where_it_stopped(monkeypatch) -> No
     sha = await blobs.put(b"%PDF")
     atts.add(ATT, media_type="application/pdf", sha=sha, filename="scan.pdf")
     monkeypatch.setattr(
-        ocrtools, "pdf_pages_without_text", lambda data: ([(1, b"p1"), (2, b"p2")], 0, 250)
+        ocrtools, "pdf_pages_without_text", lambda data: ([(1, b"p1"), (2, b"p2")], 0, 0, 250)
     )
     rapid = FakeRapid(OcrResult("scanned words", 0.9))
     out = await _tool(rapid, blobs, atts)({"source_attachment_id": ATT}, CTX)
-    assert "[read pages 1-200 of 250; the rest were not read]" in str(out)
+    assert "[ocr reaches pages 1-200 of 250; scanned pages after 200 were not read]" in str(out)
+
+
+async def test_a_text_book_past_the_cap_is_not_sent_back_and_forth(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # Its first 200 pages carry text, its scans come later: ocr can't reach them, and says so
+    # instead of pointing at read_pdf, which would point back here.
+    from jbrain.agent import ocrtools
+
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    sha = await blobs.put(b"%PDF")
+    atts.add(ATT, media_type="application/pdf", sha=sha, filename="book.pdf")
+    monkeypatch.setattr(ocrtools, "pdf_pages_without_text", lambda data: ([], 200, 0, 340))
+    out = str(await _tool(FakeRapid(), blobs, atts)({"source_attachment_id": ATT}, CTX))
+    assert "scanned pages after 200 were not read" in out
+    assert "carries its own text" not in out
 
 
 async def test_a_book_with_a_scanned_insert_ocrs_only_that_page() -> None:

@@ -117,7 +117,13 @@ def _png_dimensions(png: bytes) -> tuple[int, int]:
 
 
 async def _build(repo: FakeRepo, blobs: FakeBlobs, ids: list[str]) -> tuple[list, str]:
-    content = await build_attachment_content(repo, blobs, CTX, ids)  # type: ignore[arg-type]
+    content = await build_attachment_content(
+        repo,  # type: ignore[arg-type]
+        blobs,  # type: ignore[arg-type]
+        CTX,
+        ids,
+        can_read_pdf=True,
+    )
     return content.images, content.extra_text
 
 
@@ -373,6 +379,17 @@ async def test_pdf_past_its_budget_names_the_pages_not_read() -> None:
     assert f"page {MAX_PDF_PAGES + 1}]" not in text
 
 
+async def test_a_persona_without_read_pdf_is_not_told_to_call_it() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    blobs.put("big", make_pdf(*[f"page {i}" for i in range(MAX_PDF_PAGES + 3)]))
+    aid = repo.add("application/pdf", "big", filename="big.pdf")
+    content = await build_attachment_content(repo, blobs, CTX, [aid])  # type: ignore[arg-type]
+    assert "read_pdf" not in content.extra_text
+    assert f"showing the text of pages 1-{MAX_PDF_PAGES} of {MAX_PDF_PAGES + 3}" in (
+        content.extra_text
+    )
+
+
 async def test_a_whole_book_comes_in_when_the_window_has_room() -> None:
     # The owner's 340-page book reached jerv as its first ten pages on a 1M window.
     repo, blobs = FakeRepo(), FakeBlobs()
@@ -406,6 +423,7 @@ async def test_the_budget_stops_mid_book_and_is_shared_by_the_turns_pdfs() -> No
         CTX,
         [a, b],
         pdf_text_chars=2_000,
+        can_read_pdf=True,
     )
     text = content.extra_text
     # a.pdf takes 20 pages of the 2,000 characters; b.pdf gets only its pictured pages.

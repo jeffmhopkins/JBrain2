@@ -111,12 +111,13 @@ async def test_a_small_window_reads_part_and_says_where_to_go_on() -> None:
     assert f"first_page={read_to + 1}" in str(out)
 
 
-async def test_a_full_context_still_reads_one_page_so_a_call_moves_on() -> None:
-    tool = _setup(make_pdf("one", "two", "three"))
-    out = await tool({"source_attachment_id": ATT, "first_page": 2}, _ctx(32_768, 32_000))
+async def test_a_page_past_the_room_left_still_comes_so_a_call_moves_on() -> None:
+    tool = _setup(make_pdf("\n".join(["z" * 50] * 20), "two", "three"))
+    # Room for a few hundred characters: the first page, over it, still comes.
+    out = await tool({"source_attachment_id": ATT}, _ctx(65_536, 65_536 - 32_768 - 100))
     assert isinstance(out, ToolOutput)
-    assert out.result_brief == "page 2 of 3"
-    assert "Pages 3-3 are NOT read yet" in str(out)
+    assert out.result_brief == "page 1 of 3"
+    assert "Pages 2-3 are NOT read yet (the context's room ran out" in str(out)
 
 
 async def test_a_range_is_honored_and_textless_pages_are_named() -> None:
@@ -201,13 +202,21 @@ async def test_a_round_of_reads_holds_what_it_took_against_the_turn() -> None:
     assert ctx.context.used >= ctx.context.pdf_chars // 4
 
 
-async def test_the_turns_read_cap_is_shared_across_calls() -> None:
+async def test_a_spent_turn_reads_nothing_and_says_to_go_on_next_turn() -> None:
     from jbrain.agent.attachment_content import MAX_PDF_TEXT_CHARS
 
     tool = _setup(make_pdf("one", "two", "three"))
     ctx = _ctx(1_000_000, 0)
     ctx.context.pdf_chars = MAX_PDF_TEXT_CHARS
-    out = await tool({"source_attachment_id": ATT}, ctx)
-    # Spent: one page still comes, so the read moves on, and the note says why it stopped.
-    assert isinstance(out, ToolOutput) and out.result_brief == "page 1 of 3"
-    assert "the context's room ran out" in str(out)
+    out = str(await tool({"source_attachment_id": ATT, "first_page": 2}, ctx))
+    assert "no room left" in out and "from page 2 in the next turn" in out
+    assert "two" not in out
+    # A full window says the same.
+    full = str(await tool({"source_attachment_id": ATT}, _ctx(32_768, 32_000)))
+    assert "no room left" in full
+
+
+async def test_an_infinite_page_number_is_a_clean_answer() -> None:
+    tool = _setup(make_pdf("a"))
+    out = await tool({"source_attachment_id": ATT, "first_page": float("inf")}, _ctx())
+    assert "counted from 1" in str(out)

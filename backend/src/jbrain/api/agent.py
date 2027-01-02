@@ -2183,6 +2183,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # A PDF's own text, as much as this model's window has room for beside the chat: a
         # whole book on a 1M window, the first pages on a small one, the rest by `read_pdf`.
         pdf_text_chars=pdf_text_budget(context_window, session.chat_prompt),
+        can_read_pdf="read_pdf" in get_agent_registry(request)
+        and (profile.tools is None or "read_pdf" in (profile.tools | profile.extra_tools)),
     )
     attach_text = content.extra_text
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound

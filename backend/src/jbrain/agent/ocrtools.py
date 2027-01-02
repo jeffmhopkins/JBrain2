@@ -106,19 +106,24 @@ async def _ocr_pdf(rapidocr: RapidOcrClient, data: bytes) -> str | None:
     """OCR the pages of a PDF that carry no text of their own, each anchored by its page
     number, so a scan reads in order and a scanned insert in a book costs one page, not the
     book. None when every page has its own text. Says which pages it left to `read_pdf`, and
-    where a file past the rasterizer's page cap stopped, so the rest is not taken as read."""
-    images, with_text, total = await asyncio.to_thread(pdf_pages_without_text, data)
-    if not images and with_text:
+    which it could not reach, so the rest is not taken as read."""
+    images, with_text, skipped, total = await asyncio.to_thread(pdf_pages_without_text, data)
+    if not images and with_text and not skipped and total <= MAX_PDF_PAGES:
         return None
     parts: list[str] = []
     for number, png in images:
         page = (await rapidocr.ocr(png, "image/png")).text.strip()
         if page:
             parts.append(f"[page {number}]\n{page}")
-    if parts and with_text:
+    if with_text:
         parts.append(
             f"[{with_text} pages carry their own text and were not OCR'd; read_pdf reads them]"
         )
-    if parts and total > MAX_PDF_PAGES:
-        parts.append(f"[read pages 1-{MAX_PDF_PAGES} of {total}; the rest were not read]")
+    if skipped:
+        parts.append(f"[{skipped} scanned pages were past the memory cap and were not read]")
+    if total > MAX_PDF_PAGES:
+        parts.append(
+            f"[ocr reaches pages 1-{MAX_PDF_PAGES} of {total}; scanned pages after"
+            f" {MAX_PDF_PAGES} were not read]"
+        )
     return "\n\n".join(parts)
