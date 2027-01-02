@@ -1755,7 +1755,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   contract), followed by the anchor message with the bytes, with the volatile remainder
   (PDF/text blocks, hints, a pointer at the question) on the final message — so even the
   FIRST follow-up reuses the image from cache instead of re-encoding it. PDF-page renders
-  are not anchored and stay on the volatile final message. A short video jerv's model can
+  are not anchored and ride a trailing message after everything the turn records. A short video jerv's model can
   watch (within the 64k-token inline budget, `../plans/NATIVE_VIDEO_PLAN.md` §5) is anchored
   the same way, earlier clips under their own `inline_video.carry_video_budget` (a quarter of
   the context) cut in chunks like the images, its transcoded clip and note re-read from the attachment row so they are
@@ -1785,8 +1785,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   reads no KB data and surfaces no card — jerv reports the text directly.
 
   **An attached PDF's own text** (owner, 2027-01-02: a 340-page book reached jerv as its first
-  ten pages, and jerv spent minutes OCRing the rest). The attaching turn shows the first
-  `MAX_PDF_PAGES` (10) pages as pictures with their text, then the text of the pages after them
+  ten pages, and jerv spent minutes OCRing the rest). The attaching turn carries the text of the
+  first `MAX_PDF_PAGES` (10) pages, a picture of each of those with no text of its own for a
+  turn that sees pictures (in a message of its own after everything the turn records, with any
+  image carried unanchored from an earlier turn: the replay never shows such a picture again,
+  so a follow-up's prompt diverges only there, where one in the owner's message, ahead of a
+  book, re-read the book), then the text of the pages after them
   as far as the turn's window has room for (`attachment_content.pdf_text_budget`: half the
   window, less what the chat already fills and a 32k headroom, at 3.5 characters a token, with
   a character past ASCII costed five by `pdfpages.text_cost`). A whole book goes in on a 1M
@@ -1795,7 +1799,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `last_page`), as much per call as the room left in the turn's context (`ToolContext.context`,
   which the loop updates after each step and each read adds to at once), and says where and
   why it stopped (a turn with no room left reads nothing and says to go on next turn); a
-  persona without the tool is told only what it was shown; pages with no text of their own are named for `ocr`. The inline text and a
+  persona without the tool is told only what it was shown; pages with no text of their own and no picture shown are named for `ocr`. The inline text and a
   turn's `read_pdf` results each stop at `MAX_PDF_TEXT_CHARS`, so the turn's replay record stays
   under `chat_replay.MAX_WIRE_CHARS` and the follow-up keeps the book. The file is untrusted:
   the text past the pictured pages, and every `read_pdf`, is read in `pdfpages`' isolated worker

@@ -1973,7 +1973,8 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
     ]
 
     # No history entry matches the stored turn text, so there is no stable anchor position;
-    # the image still reaches the model on the final message (the old tail behavior).
+    # the image still reaches the model, last, on its own message: the replay never shows it
+    # again, so in the owner's message it would split the next turn's prompt there.
     resp = client.post(
         "/api/chat",
         json={
@@ -1983,10 +1984,14 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
         },
     )
     assert resp.status_code == 200
-    final = fake.stream_calls[0]["messages"][-1]
+    from jbrain.agent.attachment_content import PICTURES_NOTE
+
+    *_, owner, final = fake.stream_calls[0]["messages"]
+    assert final.text == PICTURES_NOTE
     assert [im.media_type for im in final.images] == ["image/png"]
     assert base64.b64decode(final.images[0].data) == b"\x89PNGprior"
-    assert "carried forward" in final.text and "prior.png" in final.text
+    assert owner.images == ()
+    assert "carried forward" in owner.text and "prior.png" in owner.text
 
 
 def test_chat_anchors_a_captionless_photo_turn(
@@ -7607,3 +7612,68 @@ def test_read_pdf_is_named_only_to_a_persona_offered_it() -> None:
     # A box whose registry dropped it offers it to nobody.
     empty = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(agent_registry={})))
     assert not _holds_read_pdf(empty, jerv)  # type: ignore[arg-type]
+
+
+def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+) -> None:
+    """A replay never shows a PDF's page pictures again, so the follow-up's prompt diverges
+    where they sat. In the owner's message, ahead of a book's text, that re-read the book
+    (166k tokens, 2027-01-02); after everything the turn records, it re-reads nothing."""
+    import pymupdf
+
+    from jbrain.agent.attachment_content import PICTURES_NOTE
+    from jbrain.llm.openai_compat import OpenAiCompatClient
+
+    login(client, repo)
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("A fine book.", (), "end_turn", LlmUsage(20, 3)),
+            LlmTurn("Chapter one.", (), "end_turn", LlmUsage(30, 3)),
+        ]
+    )
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake}, {"agent.turn": ("local", FLASH_ID)}, pinned=frozenset({"agent.turn"})
+    )
+    doc = pymupdf.open()
+    doc.new_page()  # a cover with no text of its own: pictured
+    doc.new_page().insert_text((72, 72), "chapter one")
+    chat_blobs.data["sha-pdf"] = doc.tobytes()
+    info = AttachmentInfo("p1", "book.pdf", "application/pdf", 10, "sha-pdf", "general")
+    chat_attachments.add(info)
+    resp = client.post(
+        "/api/chat",
+        json={"session_id": "sess-j", "message": "read my book", "attachment_ids": ["p1"]},
+    )
+    assert resp.status_code == 200
+    messages = fake.stream_calls[0]["messages"]
+    *_, owner, last = messages
+    assert last.text == PICTURES_NOTE and len(last.images) == 1
+    assert owner.text.startswith("read my book") and "chapter one" in owner.text
+    assert not owner.images
+    # The follow-up, from what the turn stored, renders the same prompt through the book.
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "what is in it?"})
+    adapter = OpenAiCompatClient("http://gateway/v1", "", provider="local")
+
+    def rendered(call: dict) -> list:
+        return adapter._converse_payload(
+            model=call["model"],
+            system=call["system"],
+            messages=call["messages"],
+            tools=call["tools"],
+            max_tokens=call["max_tokens"],
+            reasoning_effort=call["reasoning_effort"],
+            replay_reasoning=call["replay_reasoning"],
+        )["messages"]
+
+    first, follow_up = rendered(fake.stream_calls[0]), rendered(fake.stream_calls[1])
+    kept = len(first) - 1  # all but the pictures
+    assert follow_up[:kept] == first[:kept]
+    assert "chapter one" in str(follow_up[kept - 1])
