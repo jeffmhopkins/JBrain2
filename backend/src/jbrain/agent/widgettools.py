@@ -223,6 +223,17 @@ def approval_view(
     )
 
 
+def _now_note(sources: tuple[Source, ...]) -> str:
+    """Said outright on the save, so Dave need not reason out whether `{now}` is filled."""
+    named = [s.name for s in sources if "{now}" in s.url]
+    if not named:
+        return ""
+    return (
+        f" {{now}} in {', '.join(named)} is filled with each run's Unix seconds when it fetches,"
+        " so every run gets a fresh copy past any cache; nothing more to do."
+    )
+
+
 def _helper_note(widget: Widget) -> str:
     if widget.research is None:
         return ""
@@ -1973,7 +1984,8 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}{renamed}{_helper_note(widget)}{dropped}{undo}",
+                f" current.{_now_note(widget.sources)}{waits}{renamed}{_helper_note(widget)}"
+                f"{dropped}{undo}",
                 result_brief="saved",
             )
         outside = ""
@@ -1998,8 +2010,8 @@ def build_widget_handlers(
                 if reads
                 else ""
             )
-            + f"{checked}{renamed} Tell the owner what it will fetch and why. You'll hear what"
-            " they answered at the start of your next turn.",
+            + f"{checked}{_now_note(sources)}{renamed} Tell the owner what it will fetch and why."
+            " You'll hear what they answered at the start of your next turn.",
             view=approval_view(
                 widget,
                 before=saved.before,

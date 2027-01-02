@@ -2866,3 +2866,11 @@ async def test_a_webcam_still_is_a_source_its_code_gets_as_bytes(body: bytes, ki
     got = await fetch_sources(fetcher, _widget(), NOW)
     assert got[0].body == body and got[0].meta["content_type"] == kind
     assert widgets.image_type(b"<html>") is None
+
+
+def test_a_save_says_now_is_filled_each_run() -> None:
+    # On the box jerv spent a long think on whether {now} gets filled; the save now says so.
+    cam = Source("cam.jpg", "https://preview.example.com/thumb?s=base&_={now}")
+    note = widgettools._now_note((Source("near.json", FEED), cam))
+    assert "cam.jpg" in note and "each run's Unix seconds" in note
+    assert widgettools._now_note((Source("near.json", FEED),)) == ""

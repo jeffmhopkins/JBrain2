@@ -27,6 +27,7 @@ the number crosses over, never a row.
 from __future__ import annotations
 
 import contextvars
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -773,6 +774,23 @@ def _late_from(arguments: dict) -> int | str:
     return hours
 
 
+_WIDGET_RUN = re.compile(
+    r"\bwidget\s+(run|refresh)\b|\b(re)?(run|refresh|redraw|update)\b[^.]{0,40}\bwidget\b",
+    re.I,
+)
+_CHAINED = re.compile(
+    r"\b(book|set|schedule|queue)\b[^.]{0,40}\b(next|another|again|following)\b"
+    r"|\bfuture[_ ]task\s+set\b|\bnext\s+block\b",
+    re.I,
+)
+
+
+def widget_refresh(text: str, *, repeats: bool) -> bool:
+    """A booking whose work is rerunning a widget again and again: a repeat, or one that books
+    the next one. One future task that runs a widget once and reports stays allowed."""
+    return bool(_WIDGET_RUN.search(text)) and (repeats or bool(_CHAINED.search(text)))
+
+
 def outside_source(reads: Sequence[str]) -> str:
     """Where a turn's outside text came from, in words for the model to pass on: the owner
     told "an attached file" can judge the ask, where a bare "outside text" leaves them
@@ -944,6 +962,16 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
         if isinstance(late, str):
             return late
         every, times = series if series else (None, None)
+        if widget_refresh(f"{title} {note}", repeats=bool(series)):
+            # On the box jerv planned five chained tasks to rerun one widget for ten days, a turn
+            # each, before finding that a widget schedule does it with no turn at all.
+            return ToolOutput(
+                "Not booked: a widget that reruns on a cadence is a widget schedule, not future"
+                " tasks. Use widget schedule (freq hours with every and until, or daily at set"
+                " times): one OK, no turn of yours per run, its alert pushes the owner. A single"
+                " future task may still run it once and report.",
+                result_brief="not booked",
+            )
         window = timedelta(hours=late)
         if every:
             window = min(window, timedelta(minutes=every))
