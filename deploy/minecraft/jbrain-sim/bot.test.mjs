@@ -1832,6 +1832,10 @@ test("a shooter that hurt it from past sword reach, or fled a fight, holes the r
   assert.ok(of(null).some((l) => l.reflex === "defend" && l.result === "failed" && l.outcome === "lost"));
   send({ op: "plan", id: "p3", fresh: true });
   assert.equal(final("p3").step.verb, "hole_up");
+  // A shot long past (a verb ran on meanwhile) is no reason for a hole now.
+  sim.advance(R.SHOT_FRESH_TICKS + R.LOOP_TICKS);
+  send({ op: "plan", id: "p4", fresh: true });
+  assert.notEqual(final("p4").step.verb, "hole_up");
 });
 
 test("under rock an unarmed bot fights back with its pickaxe, as a tunnel is no way away", () => {
