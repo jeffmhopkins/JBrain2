@@ -543,6 +543,40 @@
   display: flex;
   flex-direction: column;
 }
+/* A running session's Terminal and Desktop split the stage: their view on top, the chat under
+   it, so the agent's reasoning stays readable while the owner watches it work. The chat comes
+   first in the DOM (it stays mounted across tabs), so order puts the view above it. Preview
+   can take the same split by marking its pane coder-split-top. */
+.coder-split > .coder-split-top {
+  order: -1;
+  flex: 0 0 50%;
+  border-bottom: 1px solid var(--border);
+}
+/* The desktop is 16:10 (the sandbox's default screen): a phone's half would letterbox it, so
+   its pane is as tall as the width needs (plus the status bar: a 44px button, its padding and
+   border), up to half the stage. */
+.coder-split > .coder-split-desktop {
+  flex-basis: auto;
+  height: min(50%, calc(100vw * 10 / 16 + 57px));
+}
+/* Landscape screens, a sideways phone included, have the room side by side (stacked, a
+   sideways phone's transcript would all but vanish), the view the larger of the two. */
+@media (min-width: 600px) and (orientation: landscape) {
+  .coder-split {
+    flex-direction: row;
+  }
+  /* Its min-content width would otherwise let a long line push the chat past the stage. */
+  .coder-split > .coder-split-chat {
+    min-width: 0;
+  }
+  .coder-split > .coder-split-top,
+  .coder-split > .coder-split-desktop {
+    flex: 0 0 60%;
+    height: auto;
+    border-bottom: 0;
+    border-right: 1px solid var(--border);
+  }
+}
 .coder-term-note {
   flex: 1;
   display: flex;
