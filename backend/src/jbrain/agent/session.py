@@ -166,6 +166,8 @@ class AgentSessionInfo:
     location_access: bool = False
     # Read answers aloud: the play button on this chat's answers, and the wall speaking it.
     read_aloud: bool = True
+    # Starred by the owner: the Chats list's Favorites tab.
+    favorite: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -257,6 +259,7 @@ def _info(
         food_log=row.food_log and row.parent_session_id is None and row.origin != "debug",
         location_access=row.location_access,
         read_aloud=row.read_aloud,
+        favorite=row.favorite,
     )
 
 
@@ -805,6 +808,11 @@ class AgentSessionRepo:
     async def set_read_aloud(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Read answers aloud switch (it moved here from Server settings → Voice)."""
         return await self._update_own_chat(ctx, session_id, read_aloud=on)
+
+    async def set_favorite(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """Star or unstar a chat from its Chats row. A helper is listed under its parent and a
+        debug chat is the token holder's, so neither takes a star (`owners_own_chat`)."""
+        return await self._update_own_chat(ctx, session_id, favorite=on)
 
     async def set_location_access(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Location switch, the health one's twin: off drops an unclaimed Just once."""

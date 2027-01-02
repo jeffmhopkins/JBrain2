@@ -4,7 +4,7 @@
 // for; these pin where it lives now and, more importantly, that it still means exactly
 // one thing.
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { resetEngineStore, setEngineState } from "../engineState";
 import { TopBar } from "./TopBar";
@@ -103,5 +103,53 @@ describe("the floating top bar", () => {
     expect(container.querySelector<HTMLElement>(".host")?.style.getPropertyValue("--top-h")).toBe(
       "",
     );
+  });
+});
+
+describe("the open chat's name", () => {
+  function bar(onOpen = vi.fn(), onToggleFavorite = vi.fn(), favorite = false) {
+    render(
+      <TopBar
+        syncStatus="synced"
+        session={{ title: "Road trip", onOpen, favorite, onToggleFavorite }}
+      />,
+    );
+    return screen.getByRole("button", { name: /Road trip/ });
+  }
+
+  it("stars the chat on a long press, without opening the list", () => {
+    vi.useFakeTimers();
+    const onOpen = vi.fn();
+    const onToggleFavorite = vi.fn();
+    const name = bar(onOpen, onToggleFavorite);
+    fireEvent.pointerDown(name, { clientX: 10, clientY: 10, isPrimary: true, button: 0 });
+    act(() => vi.advanceTimersByTime(500));
+    fireEvent.pointerUp(name);
+    fireEvent.click(name);
+    expect(onToggleFavorite).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+    // The next plain tap opens the list again.
+    fireEvent.click(name);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("opens the list on a tap, and a press that drifts is a scroll", () => {
+    vi.useFakeTimers();
+    const onOpen = vi.fn();
+    const onToggleFavorite = vi.fn();
+    const name = bar(onOpen, onToggleFavorite);
+    fireEvent.pointerDown(name, { clientX: 10, clientY: 10, isPrimary: true, button: 0 });
+    fireEvent.pointerMove(name, { clientX: 40, clientY: 10 });
+    act(() => vi.advanceTimersByTime(600));
+    expect(onToggleFavorite).not.toHaveBeenCalled();
+    fireEvent.click(name);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("wears a star while the chat is a favorite", () => {
+    bar(vi.fn(), vi.fn(), true);
+    expect(document.querySelector(".title-star")).not.toBeNull();
   });
 });

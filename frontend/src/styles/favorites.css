@@ -1,0 +1,43 @@
+/* ---- Favorite chats (owner, 2027-01-02) ----------------------------------------------------
+   A long press on the open chat's name stars it, so the name is pressed, never read: the
+   hold's word selection and the iOS callout would sit over the star it just drew. */
+.top-bar .session-title {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* A starred name ellipsizes inside its own span, so the star past it is never cut off. */
+.top-bar .session-title:has(.title-star) {
+  display: flex;
+  align-items: center;
+}
+.session-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title-star {
+  display: inline-flex;
+  flex: none;
+  margin-left: calc(8px * var(--font-scale));
+  color: var(--violet);
+}
+/* The rail's sixth action, first in the row, and the star a starred row wears. */
+.fb-shell .session-rail.rail-6 .rail-btn {
+  width: calc(48px * var(--font-scale));
+}
+.fb-shell .rail-favorite {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.fb-shell .r-favorite {
+  display: inline-flex;
+  align-items: center;
+  color: var(--violet);
+}
+/* Four segments at 390px: the Favorites one is a star and its count, not a word, in the
+   violet every favorite mark wears. */
+.chat-seg .seg-fav {
+  color: var(--violet);
+  flex: 0.7;
+}

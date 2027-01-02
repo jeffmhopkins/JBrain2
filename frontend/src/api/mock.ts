@@ -123,6 +123,9 @@ const PRINCIPAL: Principal = {
   label: "Mock device",
 };
 
+// A chat's own switches the app PATCHes (the star, read aloud, …), by chat id.
+const mockSessionPatches: Record<string, Record<string, unknown>> = {};
+
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 // The Kept shelf: what was tagged Keep in chats since deleted (CHAT_PANEL_TABS_PLAN W3).
 const mockKept: KeptArtifact[] = [
@@ -8259,6 +8262,14 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (i >= 0) externalLlm.splice(i, 1);
     return new Response(null, { status: 204 });
   }
+  // A chat's own switches (the star, read aloud, …), kept so the next list read shows them.
+  const sessionPatchPath = path.match(/^\/api\/sessions\/([^/]+)$/);
+  if (sessionPatchPath && method === "PATCH") {
+    const sid = decodeURIComponent(sessionPatchPath[1] ?? "");
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    mockSessionPatches[sid] = { ...mockSessionPatches[sid], ...body };
+    return new Response(null, { status: 204 });
+  }
   // --- A note's own conversation (Entry's main view) ---
   // The one fixture thread, on the fully-analyzed note: `GET /notes/{id}/thread` answers
   // which session a note has, `/api/sessions` lists it, and its transcript is a real
@@ -8281,7 +8292,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
           : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
         ...coderAgentSessions(),
-      ].map((s) => ({ ...s, ...timers[String(s.id)] })),
+      ].map((s) => ({ ...s, ...timers[String(s.id)], ...mockSessionPatches[String(s.id)] })),
     );
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {

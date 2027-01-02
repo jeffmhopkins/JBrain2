@@ -158,6 +158,8 @@ class SessionOut(BaseModel):
     location_access: bool = False
     # Read answers aloud: the play button on this chat's answers, and the wall speaking its turns.
     read_aloud: bool = True
+    # Starred from the Chats row's swipe rail: the list's Favorites tab.
+    favorite: bool = False
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
@@ -210,6 +212,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         food_log=info.food_log,
         location_access=info.location_access,
         read_aloud=info.read_aloud,
+        favorite=info.favorite,
         origin=info.origin,
         from_assistant=info.from_assistant,
     )
@@ -291,6 +294,7 @@ class SessionPatch(BaseModel):
     food_log: bool | None = None
     location_access: bool | None = None
     read_aloud: bool | None = None
+    favorite: bool | None = None
 
 
 @router.patch("/{session_id}")
@@ -323,6 +327,8 @@ async def update_session(
         if flag_emit is not None:
             with contextlib.suppress(Exception):
                 flag_emit("read_aloud", body.read_aloud)
+    if body.favorite is not None and not await repo.set_favorite(ctx, session_id, body.favorite):
+        raise HTTPException(status_code=404, detail="no such chat")
     if body.searchable is not None:
         try:
             await repo.set_searchable(ctx, session_id, body.searchable)

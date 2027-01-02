@@ -36,6 +36,7 @@ import "./styles/box-fade.css";
 import "./styles/midturn-read.css";
 import "./styles/helper-lanes.css";
 import "./styles/vitals-render.css";
+import "./styles/favorites.css";
 
 // A player's seat link carries the whole RPG table; loading it only on that path keeps it
 // out of the main bundle, which the service worker precaches only under 2 MiB.
