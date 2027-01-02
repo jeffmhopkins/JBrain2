@@ -546,11 +546,26 @@ test("shot at and hurt, it holes up where it got away to and heals there, never 
   r.learn(r.step("respawn"), { status: "done" }, dead);
   assert.deepEqual([dead.shot, dead.shot_hole, dead.shot_holes], [false, false, 0]);
   assert.notEqual(r.decide(hurt(), state(), true).verb, "hole_up");
-  assert.notEqual(r.decide(hurt({ time: DUSK }), state()).verb, "hole_up");
-  // A shot in the dark is forgotten, never dug for at sunup.
+  // A shot by dusk or dark is the night's hole, where it stands; never a day's rest, and
+  // never dug for at sunup.
+  assert.equal(r.decide(hurt({ time: DUSK }), state()).why, "shot at by night: dug in, out of its range");
   const dark = state();
-  assert.notEqual(r.decide(hurt({ time: NIGHT }), dark).verb, "hole_up");
+  const h = r.decide(hurt({ time: NIGHT }), dark);
+  assert.deepEqual([h.verb, h.shot], ["hole_up", undefined]);
   assert.notEqual(r.decide(hurt(), dark).verb, "hole_up");
+  // At home by dusk or dark, it holes up there rather than wait in its range; forgotten by
+  // day, and by the hole.
+  const night = state();
+  const home = (kw = {}) => obs({ health: 20, hunger: 20, shot_at: 700, time: DUSK, ...kw });
+  s = r.decide(home(), night);
+  assert.deepEqual([s.verb, s.why], ["hole_up", "shot at by night: dug in, out of its range"]);
+  r.learn(s, { status: "done", outcome: "out", hole: false }, night);
+  assert.notEqual(r.decide(home({ shot_at: 700 }), night).verb, "hole_up");
+  const sunup = state();
+  r.decide(home({ time: NIGHT, shot_at: 800 }), sunup);
+  assert.equal(sunup.shot_dark, true);
+  r.decide(home({ time: NOON, shot_at: 800 }), sunup);
+  assert.equal(sunup.shot_dark, false);
   // One that ran into the night came out at sunup: a night done, its resets with it.
   const long = state({ torch_done: true, stored_tonight: true });
   r.learn(r.step("hole_up", {}, { shot: true }), { status: "done", outcome: "out", hole: false }, long);
