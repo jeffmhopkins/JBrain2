@@ -65,10 +65,19 @@ KEEP_RUNS: Final = 14
 # The widgets whose helper runs now, in this process: what any card of it says, not only the
 # card the Update now answered.
 _RESEARCHING: set[str] = set()
+# The helper chat a running research is streaming into, by widget: the widget's row learns its
+# chat only when the run is kept, so a first run (or one after a re-scope made a new chat) would
+# otherwise offer no chat, or the deleted one, to watch live.
+_LIVE_CHAT: dict[str, str] = {}
 
 
 def is_researching(widget_id: str) -> bool:
     return widget_id in _RESEARCHING
+
+
+def live_chat(widget_id: str) -> str | None:
+    """The chat a running research streams into, or None when none runs."""
+    return _LIVE_CHAT.get(widget_id)
 
 
 FILL_MAX_TOKENS: Final = 4_000
@@ -198,6 +207,7 @@ class ResearchRunner:
         finally:
             self._busy = False
             _RESEARCHING.discard(widget.id)
+            _LIVE_CHAT.pop(widget.id, None)
 
     async def _research(
         self,
@@ -217,6 +227,7 @@ class ResearchRunner:
         if spec.mode == "fixed" and (self.searcher is None or self.fetcher is None):
             return "refused"
         child, scopes = await self._helper_session(owner_ctx, widget, parent.domain_scopes)
+        _LIVE_CHAT[widget.id] = child
         profile = helper_profile()
         run_id = await self.runlog.start(
             owner_ctx, session_id=child, prompt_version=profile.version

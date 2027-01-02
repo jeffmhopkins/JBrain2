@@ -629,6 +629,17 @@ describe("widget_card, its research helper (W2c)", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("a refresh while the helper researches only reads the card again", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ helper: { ...helper, running: true } }));
+    const run = vi.spyOn(api, "runWidget");
+    const update = vi.spyOn(api, "updateWidgetResearch");
+    renderWithChat();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh / }));
+    await waitFor(() => expect(api.widgetCard).toHaveBeenCalledTimes(2));
+    expect(run).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("a widget with no helper refreshes from its sources only", async () => {
     vi.spyOn(api, "widgetCard").mockResolvedValue(state());
     vi.spyOn(api, "runWidget").mockResolvedValue(state());

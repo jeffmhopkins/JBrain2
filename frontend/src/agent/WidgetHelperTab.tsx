@@ -312,7 +312,7 @@ export function HelperTab({ state }: { state: WidgetCardState }): ReactNode {
           Update now
         </button>
         <button type="button" className="wg-btn ask" disabled={!open} onClick={() => open?.()}>
-          {running ? "Watch it live" : "Watch it work"}
+          {running && helper.mode === "agent" ? "Watch it live" : "Watch it work"}
         </button>
       </div>
       {runs && runs.length > 0 && (

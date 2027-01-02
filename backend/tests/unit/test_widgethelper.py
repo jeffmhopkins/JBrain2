@@ -435,9 +435,16 @@ async def test_a_card_shows_a_helper_running_whoever_started_it() -> None:
     run = asyncio.create_task(runner.research(OWNER, OWNER, widget))
     await asyncio.sleep(0)
     assert widgethelper.is_researching(widget.id)
+    # The chat it streams into is known while it runs, before the row is told (a first run).
+    for _ in range(20):
+        if widgethelper.live_chat(widget.id):
+            break
+        await asyncio.sleep(0)
+    assert widgethelper.live_chat(widget.id)
     gate.set()
     await run
     assert not widgethelper.is_researching(widget.id)
+    assert widgethelper.live_chat(widget.id) is None
 
 
 class _Searcher:

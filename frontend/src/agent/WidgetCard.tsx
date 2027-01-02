@@ -264,7 +264,9 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const refresh = () => void refreshLiveWidget(id);
   // While the helper researches, its chat streams its steps and thinking as the model writes
   // them: the card offers it in one tap, not only from the Helper tab (owner, 2027-01-02).
-  const helperChat = state.helper?.running ? state.helper.session_id : null;
+  // A fixed helper runs the box's own searches, no model: nothing streams, so no link.
+  const helperChat =
+    state.helper?.running && state.helper.mode === "agent" ? state.helper.session_id : null;
   const watchLive = helperChat && chat ? () => chat.open(helperChat) : null;
   const time = at ? clock(at) : "now";
   const chipText = running ? "…" : stale ? "stale" : time;
