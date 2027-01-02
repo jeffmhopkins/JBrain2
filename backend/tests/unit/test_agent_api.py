@@ -7513,3 +7513,24 @@ def test_a_cards_tap_that_is_not_one_is_refused(
         "/api/chat", json={"session_id": "sess-1", "message": "x", "card_answer": "drop_all"}
     )
     assert unknown.status_code == 422
+
+
+def test_read_pdf_is_named_only_to_a_persona_offered_it() -> None:
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from jbrain.agent.agents import AGENTS
+    from jbrain.api.agent import _holds_read_pdf
+
+    registry = {"read_pdf": object()}
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(agent_registry=registry)))
+    jerv = AGENTS["jerv"]
+    assert _holds_read_pdf(request, jerv)  # type: ignore[arg-type]
+    # A wildcard persona holds a `web` tool only through its extra tools.
+    wildcard = replace(jerv, tools=None, extra_tools=frozenset())
+    assert not _holds_read_pdf(request, wildcard)  # type: ignore[arg-type]
+    granted = replace(wildcard, extra_tools=frozenset({"read_pdf"}))
+    assert _holds_read_pdf(request, granted)  # type: ignore[arg-type]
+    # A box whose registry dropped it offers it to nobody.
+    empty = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(agent_registry={})))
+    assert not _holds_read_pdf(empty, jerv)  # type: ignore[arg-type]

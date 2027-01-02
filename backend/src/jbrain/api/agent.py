@@ -1402,6 +1402,14 @@ def _conversation(
     return messages
 
 
+def _holds_read_pdf(request: Request, profile: AgentProfile) -> bool:
+    """Whether a turn of `profile` is offered `read_pdf`, so an attached PDF's note may point
+    at it. A `web` tool reaches a wildcard persona only through its `extra_tools`
+    (`toolregistry._admits`), and an allowlist only through the allowlist."""
+    offered = profile.tools if profile.tools is not None else profile.extra_tools
+    return "read_pdf" in offered and "read_pdf" in get_agent_registry(request)
+
+
 def _turn_input(
     live_anchor: tuple[str, str, tuple[LlmImage, ...], tuple[LlmVideo, ...]] | None,
     own_blocks: Sequence[LlmMessage],
@@ -2183,8 +2191,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # A PDF's own text, as much as this model's window has room for beside the chat: a
         # whole book on a 1M window, the first pages on a small one, the rest by `read_pdf`.
         pdf_text_chars=pdf_text_budget(context_window, session.chat_prompt),
-        can_read_pdf="read_pdf" in get_agent_registry(request)
-        and (profile.tools is None or "read_pdf" in (profile.tools | profile.extra_tools)),
+        can_read_pdf=_holds_read_pdf(request, profile),
     )
     attach_text = content.extra_text
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound
@@ -3134,6 +3141,7 @@ async def _note_files(
         transcribe_enabled="transcribe" in registry,
         can_see_images=sees_images,
         video_enabled="analyze_video" in registry,
+        can_read_pdf=_holds_read_pdf(request, agent_for_owner_reply(session.agent)),
     )
     files = tuple(NoteFile(i.id, i.filename, i.media_type, i.size_bytes) for i in infos)
     # Text out of a file must not be able to speak as the owner or as another chat.
