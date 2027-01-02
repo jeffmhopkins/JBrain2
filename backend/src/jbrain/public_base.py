@@ -56,6 +56,14 @@ def env_value(settings: Settings) -> str:
     return settings.public_base_url.strip().rstrip("/")
 
 
+def setup_value(settings: Settings) -> str:
+    """The address the box's setup gives links for other people: the env's, else the domain the
+    installer asked for. The PWA builds share links on it when the owner set none, instead of on
+    the page's own origin, which on the owner or LAN site is a name only the home resolves."""
+    domain = settings.public_domain.strip().rstrip("/")
+    return env_value(settings) or (f"https://{domain}" if domain else "")
+
+
 async def stored(store: Any) -> str:
     value = await store.get(_OWNER, PUBLIC_BASE_URL_KEY, "")
     return value if isinstance(value, str) else ""
