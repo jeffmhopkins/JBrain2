@@ -687,11 +687,12 @@ async def _public_url(request: Request, settings: Settings) -> str:
     """Where a phone reaches this box from outside: the owner's setting, or the domain it was
     installed under."""
     found = await public_base.resolve(_store(request), settings)
-    return found or (f"https://{settings.public_domain}" if settings.public_domain else "")
+    return found or public_base.setup_value(settings)
 
 
 class PublicUrlIO(BaseModel):
-    # The owner's own setting; "" falls back to `env_url`.
+    # The owner's own setting; "" falls back to `env_url`, the setup's address (the env's, else
+    # the installer's domain).
     url: str = Field(max_length=512)
     env_url: str = ""
 
@@ -699,7 +700,7 @@ class PublicUrlIO(BaseModel):
 @router.get("/public-url")
 async def get_public_url(request: Request, _owner: OwnerDep, settings: SettingsDep) -> PublicUrlIO:
     return PublicUrlIO(
-        url=await public_base.stored(_store(request)), env_url=public_base.env_value(settings)
+        url=await public_base.stored(_store(request)), env_url=public_base.setup_value(settings)
     )
 
 
@@ -717,7 +718,7 @@ async def set_public_url(
             status_code=422, detail="use an https address, like https://brain.example.com"
         ) from exc
     await _store(request).upsert(_ctx(owner), public_base.PUBLIC_BASE_URL_KEY, value)
-    return PublicUrlIO(url=value, env_url=public_base.env_value(settings))
+    return PublicUrlIO(url=value, env_url=public_base.setup_value(settings))
 
 
 # --- the box's screen ----------------------------------------------------------------------

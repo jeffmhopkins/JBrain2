@@ -80,3 +80,16 @@ def test_the_env_is_the_fallback(store: _Store) -> None:
     assert asyncio.run(public_base.resolve(store, _settings(" https://old.example/ "))) == (
         "https://old.example"
     )
+
+
+def test_share_links_fall_back_to_the_installers_domain_not_the_pages_own() -> None:
+    # Unset, the PWA built share links on the page's origin, and on the owner site that is
+    # owner.jbrain.home.arpa, a name nobody outside the home can open (owner, 2027-01-02).
+    assert public_base.setup_value(Settings(database_url=_DB, public_domain="brain.example")) == (
+        "https://brain.example"
+    )
+    both = Settings(
+        database_url=_DB, public_domain="brain.example", public_base_url="https://x.example/"
+    )
+    assert public_base.setup_value(both) == "https://x.example"
+    assert public_base.setup_value(Settings(database_url=_DB)) == ""

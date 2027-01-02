@@ -1,6 +1,6 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** S0✅ A✅ E◻️ F✅
+> **Status:** In progress · **Last verified:** 2027-01-02 · **Waves:** S0✅ A✅ E◻️ F✅
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
 flavor of the old, pairing codes may be shown on a TV, and `:8443` is published on the LAN for
@@ -398,7 +398,8 @@ cookie).
   and a guided sheet; arm, confirm, rename, revoke, the home subnet) and **A5c the public base
   URL ✅** (`jbrain/public_base.py`: the owner's setting at `/api/owner-devices/public-url`,
   changed from home only and checked to be an https origin, with `JBRAIN_PUBLIC_BASE_URL` the
-  fallback; the Gmail redirect, debug-token payload, external-LLM URL, JShare links and the
+  fallback, then the installer's domain (`JBRAIN_DOMAIN`, `public_base.setup_value`, since
+  2027-01-02: without it the PWA's links named the owner site's home-only host); the Gmail redirect, debug-token payload, external-LLM URL, JShare links and the
   QR use it, and the PWA's share builders use `publicOrigin()`). The box backup and restore
   carry both CAs (§3.1), which closes the wave.
 - **B — box: the tunnel gateway ✅ (as wave T of `ANDROID_APP_PLAN.md`).** §3.3, tested with a device key
