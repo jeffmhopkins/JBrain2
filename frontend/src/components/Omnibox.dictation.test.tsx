@@ -44,7 +44,7 @@ vi.mock("../useDictation", () => ({
   },
 }));
 
-const { Omnibox } = await import("./Omnibox");
+const { COMPOSE_STALE_MS, Omnibox } = await import("./Omnibox");
 const { HOLD_MS, RING_DELAY_MS } = await import("./DictationStrip");
 
 function box(
@@ -247,6 +247,21 @@ describe("Omnibox hold-to-dictate", () => {
     expect(composer().value).toBe("hello");
   });
 
+  it("lets a phrase through once the keyboard's word has sat untouched", () => {
+    fake.state = "listening";
+    render(box());
+    fireEvent.compositionUpdate(composer());
+    act(() => vi.advanceTimersByTime(COMPOSE_STALE_MS - 100));
+    fireEvent.compositionUpdate(composer());
+    hear("hello");
+    act(() => vi.advanceTimersByTime(COMPOSE_STALE_MS - 100));
+    expect(composer().value).toBe("");
+    act(() => vi.advanceTimersByTime(200));
+    expect(composer().value).toBe("hello");
+    liveWords("and then");
+    expect(composer().value).toBe("hello and then");
+  });
+
   it("keeps the turn when the finger stays down long after the hold fires", () => {
     const onStop = vi.fn();
     render(box({ busy: true, onStop }));
@@ -296,6 +311,26 @@ describe("Omnibox hold-to-dictate", () => {
     fireEvent.click(send);
     expect(fake.start).not.toHaveBeenCalled();
     expect(onConversation).toHaveBeenCalledWith("hello", []);
+  });
+
+  it("puts the phone's keyboard away on a tapped Send, and leaves a mouse's box focused", () => {
+    const coarse = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation(
+        (q: string) => ({ matches: q === "(pointer: coarse)" }) as MediaQueryList,
+      );
+    render(box());
+    const input = composer();
+    input.focus();
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).not.toBe(input);
+    coarse.mockImplementation(() => ({ matches: false }) as MediaQueryList);
+    input.focus();
+    fireEvent.change(input, { target: { value: "again" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(input);
+    coarse.mockRestore();
   });
 
   it("shows the mic from a held Stop while jerv answers, and a tap still stops", () => {
