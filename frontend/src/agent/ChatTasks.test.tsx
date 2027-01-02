@@ -247,6 +247,31 @@ describe("the chat's Tasks tab", () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith("w1", "zoom"));
   });
 
+  it("opens the widget itself from its thumbnail, or from Open the widget in its sheet", async () => {
+    stub([], [widget()]);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(widget());
+    render(<Tab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Airspace sweep" }));
+    let sheet = await screen.findByRole("dialog");
+    // The card itself, as the chat shows it: its picture opens full screen.
+    expect(within(sheet).getByRole("button", { name: /^Open Airspace sweep$/ })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: /Refresh|now/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Airspace sweep’s controls" }));
+    sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open the widget" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog")).queryByRole("button", { name: "Open the widget" }),
+      ).toBeNull(),
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /^Open Airspace sweep$/ }),
+    ).toBeTruthy();
+  });
+
   it("can't run a widget still waiting for its OK", async () => {
     stub([], [widget({ approved: false, image_id: null })]);
     render(<Tab />);

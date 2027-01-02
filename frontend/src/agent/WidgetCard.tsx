@@ -497,7 +497,14 @@ export function ControlsSheet({
   live,
   onClose,
   tab: first = "controls",
-}: { live: LiveWidget; onClose: () => void; tab?: SheetTab }): ReactNode {
+  onOpen,
+}: {
+  live: LiveWidget;
+  onClose: () => void;
+  tab?: SheetTab;
+  /** Opens the widget itself, where the sheet is reached from somewhere other than its card. */
+  onOpen?: (() => void) | undefined;
+}): ReactNode {
   const { state } = live;
   const [tab, setTab] = useState<SheetTab>(state.helper ? first : "controls");
   const ask = useContext(WidgetAskContext);
@@ -566,6 +573,11 @@ export function ControlsSheet({
 
   return (
     <Sheet title={watchTitle(state)} onClose={onClose}>
+      {onOpen && (
+        <button type="button" className="wg-btn wg-openw" onClick={onOpen}>
+          Open the widget
+        </button>
+      )}
       {state.helper && (
         <div className="seg-row wg-tabs" role="tablist" aria-label="Widget">
           {(["controls", "helper"] as const).map((t) => (

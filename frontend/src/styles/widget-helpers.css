@@ -171,3 +171,8 @@
   font-weight: 600;
   text-decoration: underline;
 }
+/* Reached from the chat's Tasks tab, the sheet leads with the way to the widget itself. */
+.wg-btn.wg-openw {
+  width: 100%;
+  margin-bottom: 10px;
+}
