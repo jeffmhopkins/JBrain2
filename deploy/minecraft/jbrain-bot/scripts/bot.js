@@ -2747,7 +2747,7 @@ const reflexes = (b, tick) => {
   }[kind];
   // A shooter got away from is still in bow range 8 off: the routine holes up out of its
   // arrows rather than walk back into them (obs.shot_at). Idle or busy, as a wait has no task.
-  if (kind === "retreat" && !R.CLOSE_RANGE.has(mob)) shotAt = tick;
+  if (kind === "retreat" && R.SHOOTERS.has(mob)) shotAt = tick;
   interrupt(b, `interrupted: ${why}`, { reflex: kind });
   // Answered once: only a fresh hit starts another.
   if (kind === "defend" || kind === "retreat") lastHurt = undefined;
