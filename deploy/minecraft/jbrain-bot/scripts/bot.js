@@ -631,7 +631,7 @@ const mineTask = (b, tick, kind, planOf) => {
   const deadline = tick + R.stripTicks(moves);
   const before = counts(b);
   // i: the move being made; cur/curId/since: the block being dug; home: the way back.
-  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0, clear: null, clears: 0 };
+  const s = { i: 0, phase: "center", cur: null, curId: null, since: tick, broken: 0, ores: new Map(), stop: null, home: null, homeBy: 0, j: 0, moveAt: tick, filled: false, redigs: 0, clear: null, clears: 0, refills: 0, backs: 0 };
   const idAt = (l) => b.dimension.getBlock(l)?.typeId;
   const noteOres = (l) => {
     for (const [dx, dy, dz] of R.FACES) {
@@ -756,16 +756,26 @@ const mineTask = (b, tick, kind, planOf) => {
       return null;
     },
     step(b, tick) {
-      const r = stepTo(b, moves[s.i].to, tick);
+      const to = moves[s.i].to;
+      const r = stepTo(b, to, tick);
       if (r === "stuck") {
+        // Gravel from above fell into the spot once it was dug: dug again, a few times a
+        // spot. Trial 63 (2027-01-02) found it refilled, turned home, and stuck there.
+        const refilled = [to, { ...to, y: to.y + 1 }].some((l) => R.falls(idAt(l)));
+        if (refilled && s.refills < R.REDIGS_MAX) {
+          s.refills += 1;
+          Object.assign(s, { phase: "dig", moveAt: tick });
+          return null;
+        }
         goHome(b, tick, "couldn't step into the dug spot");
         return null;
       }
       if (r === "there") {
-        noteOres(moves[s.i].to);
-        noteOres({ ...moves[s.i].to, y: moves[s.i].to.y + 1 });
+        noteOres(to);
+        noteOres({ ...to, y: to.y + 1 });
         b.stopMoving();
         s.i += 1;
+        s.refills = 0;
         s.phase = "dig";
       }
       return null;
@@ -812,6 +822,15 @@ const mineTask = (b, tick, kind, planOf) => {
           b.lookAtBlock?.(block);
           b.breakBlock(block);
           Object.assign(s, { clear: block, since: tick });
+          return null;
+        }
+        // Nothing in the way, and still no step up: back off the step it stands on and on
+        // again, for a fresh run at it (trial 63: stuck on a clear stair a walk then climbed).
+        if (!block && s.backs < R.WAY_BACKS) {
+          s.backs += 1;
+          s.j = Math.max(0, s.j - 2);
+          s.moveAt = tick;
+          s.homeBy += 2 * R.STRIP_MOVE_TICKS;
           return null;
         }
         return result(b, "failed", `stuck on the way back (${s.stop})`);

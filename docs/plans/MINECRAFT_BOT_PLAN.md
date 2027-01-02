@@ -1509,6 +1509,12 @@ sleep in a bed at all.
     the way back now also digs out a block over the head of where it stands, unless sand or
     gravel sits on it. Still open: the same head room on a leave_mine, which never digs,
     and a walk home from straight under it, which no climb plan yet handles.
+    Trial 63 (seed 10007429) lost one life to a drowned on its sheep line, then built a
+    walled, lit home and dug 8 mines and 440 blocks. A strip mine's next spot filled with
+    gravel from above as it stepped in; it turned home and stuck on a clear step of its
+    stair, and the walks home that followed ran into water. A spot refilled by sand or
+    gravel is now dug again (a few times a spot), and a way back stuck on a clear step
+    backs off a step and tries again (three times a trip).
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

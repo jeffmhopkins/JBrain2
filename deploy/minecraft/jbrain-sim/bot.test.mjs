@@ -2659,6 +2659,45 @@ test("a mine's way back digs out a block over the head of a step up, for the jum
   assert.equal(sim.overworld.getBlock(head).typeId, "minecraft:dirt");
 });
 
+test("a mine digs again a spot gravel fell back into, and backs off a step up it stuck on", () => {
+  const bot = mine({ down: 3, length: 2 });
+  const move = bot.moveToLocation.bind(bot);
+  const spot = { x: 0, y: 61, z: -1 };
+  let filled = false;
+  // Gravel falls into the third step as the bot steps in, once.
+  bot.moveToLocation = (loc, o) => {
+    const at = { x: Math.floor(loc.x), y: Math.floor(loc.y), z: Math.floor(loc.z) };
+    if (!filled && at.x === spot.x && at.y === spot.y && at.z === spot.z) {
+      filled = true;
+      sim.overworld.setBlockAt(spot, "minecraft:gravel");
+    }
+    if (sim.overworld.getBlock(at).typeId !== "minecraft:air") return bot.moves.push({ ...loc, ...o });
+    return move(loc, o);
+  };
+  for (let i = 0; i < 120 && Math.floor(bot.location.x) < 1; i++) loops(1);
+  assert.ok(filled);
+  assert.equal(Math.floor(bot.location.x), 1, JSON.stringify(final("m")));
+  // On the way back the step up off the bottom won't take until the bot has stood
+  // somewhere else since: as on the box, a fresh run at it climbs it.
+  const up = { x: -1, y: 62, z: -1 };
+  let refused = false;
+  let since = false;
+  const walk = bot.moveToLocation;
+  bot.moveToLocation = (loc, o) => {
+    const at = { x: Math.floor(loc.x), y: Math.floor(loc.y), z: Math.floor(loc.z) };
+    const target = at.x === up.x && at.y === up.y && at.z === up.z;
+    if (target && !since) {
+      refused = true;
+      return bot.moves.push({ ...loc, ...o });
+    }
+    if (!target && refused) since = true;
+    return walk(loc, o);
+  };
+  for (let i = 0; i < 400 && !final("m"); i++) loops(1);
+  assert.ok(refused);
+  assert.equal(final("m").status, "done", JSON.stringify(final("m")));
+});
+
 test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {
   sim.overworld.solidGround = true;
   const bot = mine({ down: 3, length: 2 });
