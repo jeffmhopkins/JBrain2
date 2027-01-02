@@ -1516,9 +1516,10 @@ sleep in a bed at all.
     backs off a step and tries again (three times a trip).
     Trial 64 (seed 827456575) cut the trunk under its new crafting table and stood 4
     blocks under it; every walk there was "stuck", and the run stopped in its first
-    minutes. A walk with climbs that fails within 3 blocks of its goal's column, 2 or
-    more under it, now digs a stair up one way, a quarter round when that way won't
-    dig, until level with it (at most 24 steps), once a walk. That also closes trial
+    minutes. A walk with climbs whose every way round failed within 3 blocks of its
+    goal's column, 2 or more under it, now digs a stair up, the goal's way first and a
+    quarter round when a way won't dig, until level with it (at most 24 steps, with
+    time of its own), once a walk. That also closes trial
     62's open case, a walk home from straight under it.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,

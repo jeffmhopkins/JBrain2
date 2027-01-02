@@ -543,6 +543,8 @@ export const WAY_BACKS = 3;
 // A stair dug up to a goal overhead: the headings tried, and its most steps.
 export const HEADINGS4 = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 export const UP_STEPS = 24;
+// A stair step's own time: three blocks dug, by hand at worst, and the step.
+export const UP_STEP_TICKS = 500;
 // How near its goal's column the bot must be for the stair up: a walk there came this close.
 export const UP_NEAR = 3;
 // One climb's digging, all three blocks and any sand or gravel that falls in.
