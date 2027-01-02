@@ -399,5 +399,7 @@ def test_every_session_lookup_passes_where_the_request_came_from() -> None:
                 "from_internet(request",
                 "from_internet(websocket",
                 "self._internet",
+                # The minting request's own, kept for the preview's re-check (coder/preview.py).
+                "preview.via_internet",
             ), (path, found.group(0))
     assert calls >= 7

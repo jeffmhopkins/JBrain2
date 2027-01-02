@@ -5998,7 +5998,7 @@ jcode, whose **Code** tile went in C5.
   as pick buttons, **Check again** and **Turn on preview**, and a fine line that its scripts
   run walled off from JBrain and that it turns off when the session stops. On, a thin bar
   holds a **Port** select, **Reload**, the **Full height** toggle and **Turn off**, over an
-  amber *⚠ Untrusted page from the sandbox* line and the page in a frame (its own host,
+  amber *Untrusted page from the sandbox* line and the page in a frame (its own host,
   sandboxed with scripts, same-origin and forms only). A box without the tunnel's wildcard name
   says it has no preview address yet. Like Desktop it is unmounted when the owner leaves the
   tab, and signs in afresh on return.

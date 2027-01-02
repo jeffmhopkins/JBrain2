@@ -52,13 +52,17 @@ _GUARDED = {
 
 
 def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
+    # The Coder preview's POSTs arrive only through the tunnel wildcard site, which caps its
+    # own bodies (deploy/proxy-preview-conf.sh), never through this snippet.
     snippet = _snippet()
     # Bearer-credentialed routes refuse an anonymous request before reading the body.
     # A path parameter is a Caddy glob segment.
     unauthenticated = {
         re.sub(r"\{[^}]+\}", "*", path)
         for (method, path) in COOKIE_EXEMPT
-        if method == "POST" and not path.startswith("/api/ext/") and path not in _GUARDED
+        if method == "POST"
+        and not path.startswith(("/api/ext/", "/__coder_preview/"))
+        and path not in _GUARDED
     }
     assert _capped_paths(snippet) == unauthenticated | {_SEAT_GLOB}
     # Every POST a seat-link guest can make falls under that one glob.

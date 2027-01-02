@@ -142,7 +142,7 @@ export function PreviewPane({
             Turn off
           </button>
         </div>
-        <p className="coder-preview-untrusted">⚠ Untrusted page from the sandbox</p>
+        <p className="coder-preview-untrusted">Untrusted page from the sandbox</p>
         {note !== null && <p className="coder-preview-note">{note}</p>}
         <iframe
           key={`${frame.host}:${nonce}`}

@@ -139,7 +139,8 @@ class Preview:
     frame_origin: str
     token: str
     device: str | None
-    internet: bool
+    # Whether the minting request came from the internet, as SocketAuth keeps it.
+    via_internet: bool
     enter_digest: str | None
     enter_expires: float
     cookie_digest: str | None = None
@@ -173,7 +174,7 @@ class Previews:
         frame_origin: str,
         token: str,
         device: str | None,
-        internet: bool,
+        via_internet: bool,
     ) -> tuple[Preview, str]:
         """A new slug and enter token every time: turning it on again (another port, a
         reload) is a fresh origin, and the old one stops answering at once."""
@@ -186,7 +187,7 @@ class Previews:
             frame_origin=frame_origin,
             token=token,
             device=device,
-            internet=internet,
+            via_internet=via_internet,
             enter_digest=_digest(enter),
             enter_expires=time.monotonic() + ENTER_TTL_S,
             checked_at=time.monotonic(),
@@ -466,7 +467,7 @@ async def _still_owners(app: Any, preview: Preview) -> bool:
             app.state.auth_repo,
             preview.token,
             device=preview.device,
-            internet=preview.internet,
+            internet=preview.via_internet,
             touch=False,
         )
         if who is not None and who.id == preview.owner_id and deps is not None:
