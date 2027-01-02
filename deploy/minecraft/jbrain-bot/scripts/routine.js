@@ -197,7 +197,7 @@ export const freshState = () => ({
   sheep_night: false,
   shear_why: "",
   shear_wait: false,
-  // The last look saw only woolly sheep it had given up on: walked on from, not waited by.
+  // The last look saw only wooly sheep it had given up on: walked on from, not waited by.
   shear_far: false,
   shear_from: null,
   shear_roams: 0,

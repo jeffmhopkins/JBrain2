@@ -2323,7 +2323,7 @@ const shearTask = (b, tick) => {
     .filter((e) => alive(e) && !R.shearRefusal(sheepFacts(e)) && free(e) && !shunned(e, tick))
     .sort((a, c) => R.dist(b.location, a.location) - R.dist(b.location, c.location));
   if (!sheep) {
-    // Woolly ones it gave up on (across water, off the points' area) aren't shorn ones: the
+    // Wooly ones it gave up on (across water, off the points' area) aren't shorn ones: the
     // routine walks on from them rather than wait for wool to grow back.
     const far = found.some((e) => alive(e) && !R.shearRefusal(sheepFacts(e)));
     return { fail: `no sheep the bot may shear within ${R.SHEEP_SIGHT} blocks${far ? ": the ones near can't be reached" : ""}` };
