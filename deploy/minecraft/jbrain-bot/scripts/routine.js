@@ -1060,7 +1060,7 @@ export const learn = (s, answer, st) => {
     if (status === "done") {
       st.in_cave = false;
       st.cave_tries = 0;
-    } else if ((st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
+    } else if (!crawl && (st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
     return;
   }
   st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
