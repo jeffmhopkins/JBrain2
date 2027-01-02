@@ -1565,6 +1565,11 @@ sleep in a bed at all.
     table for a pickaxe beside it: three times the game took the table and placed none,
     and the run stopped. The cause didn't show again when tried by hand. A table the game
     won't place is now tried again 2 blocks round its bed, twice a day, before it is a fault.
+    Trial 72 (seed 1734889433) had wool by day two but no trees near; two nights in
+    covered holes, then logs, a table and a bed, 290 blocks from its spawn. Three walks
+    to its new home's spot each ended in an error, a block read in a chunk the game had
+    not loaded yet, and the run stopped. A task now waits out such reads for up to 40
+    loops in a row (10 seconds) while the area round the bot loads.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
