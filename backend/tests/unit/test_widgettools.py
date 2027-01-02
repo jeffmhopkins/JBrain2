@@ -309,7 +309,11 @@ async def test_fetch_refuses_big_binary_failed_and_slow_sources(
     with pytest.raises(WidgetRefused, match="over 2 MB"):
         await fetch_sources(fetcher, _widget(), NOW)
     fetcher.truncated, fetcher.content_type = False, "image/png"
-    with pytest.raises(WidgetRefused, match="reads JSON or text"):
+    # Labeled a picture but JSON inside: a picture source is told by its bytes.
+    with pytest.raises(WidgetRefused, match="reads JSON, text or a PNG"):
+        await fetch_sources(fetcher, _widget(), NOW)
+    fetcher.content_type = "application/octet-stream"
+    with pytest.raises(WidgetRefused, match="reads JSON, text or a PNG"):
         await fetch_sources(fetcher, _widget(), NOW)
     fetcher.content_type = "text/csv; charset=utf-8"
     assert await fetch_sources(fetcher, _widget(), NOW)
@@ -1515,7 +1519,7 @@ async def test_a_skipped_try_says_only_the_boxs_words_about_an_allowed_feed() ->
         _ctx(),
     )
     assert repo.saved and "wasn't tried first" in out
-    assert "evil" not in out and "other than JSON or text" in out
+    assert "evil" not in out and "other than JSON, text or a picture" in out
 
 
 async def test_the_try_of_a_new_address_hands_the_code_the_defaults_too() -> None:
@@ -2484,7 +2488,7 @@ async def test_a_helper_is_refused_where_it_cant_run_yet_or_the_box_is_full(
     )
     assert isinstance(clash, ToolOutput) and "already a source or file name" in clash
     bad = await _tool(FakeRepo())({**base, "research": {**RESEARCH, "rows": 50}}, _ctx())
-    assert isinstance(bad, ToolOutput) and "rows is 1 to 10" in bad
+    assert isinstance(bad, ToolOutput) and "rows is 1 to 25" in bad
 
 
 async def test_a_helper_from_outside_text_is_asked_and_its_card_shows_the_block(
@@ -2789,3 +2793,21 @@ async def test_desk_puts_nothing_it_shouldnt(
         {"action": "desk", "name": "airspace-sweep"}, _ctx()
     )
     assert words in str(out) and pads.files == {}
+
+
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        (b"\x89PNG\r\n\x1a\n" + b"0" * 8, "image/png"),
+        (b"\xff\xd8\xff\xe0" + b"0" * 8, "image/jpeg"),
+        (b"GIF89a" + b"0" * 8, "image/gif"),
+        (b"RIFF\x10\x00\x00\x00WEBPVP8 ", "image/webp"),
+    ],
+)
+async def test_a_webcam_still_is_a_source_its_code_gets_as_bytes(body: bytes, kind: str) -> None:
+    # A webcam's newest still on every run, with no helper and no staged file (owner, 2027-01-02).
+    fetcher = FakeFetcher({FEED: body})
+    fetcher.content_type = "image/jpeg"  # a server's header is often wrong about which picture
+    got = await fetch_sources(fetcher, _widget(), NOW)
+    assert got[0].body == body and got[0].meta["content_type"] == kind
+    assert widgets.image_type(b"<html>") is None

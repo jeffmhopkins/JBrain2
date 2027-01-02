@@ -2193,10 +2193,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v17: Ask Dave to fix it, and a code-only save's Undo (W4a);
         # v18: save from a builder's desk draft (W4b).
         # v19: widget desk puts its latest values on the desk; its big view is a named canvas.
+        # v20: a picture can be a source (a webcam's newest still); a helper's text write-ups.
         "widget.tool": (
             "widget",
-            19,
-            "f1901846baeea7e4f12709d3b823a2de53c19a75ec19b196d97b0603e21fefd4",
+            20,
+            "a861dadea594b77367ce06eeb6d0e0baabfcf13c9a0a874da2a56fd8d10bd822",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

@@ -7,6 +7,12 @@
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
 }
+/* The body scrolls, so nothing in it may shrink to fit: a flex item with overflow hidden (the
+   picture's card, the details box) was squeezed and cut off instead of scrolling, a tall widget
+   ending mid-table (owner, 2027-01-02). */
+.wl-page .runs-body > * {
+  flex-shrink: 0;
+}
 .wl-sub {
   margin-left: auto;
   padding-right: calc(14px * var(--font-scale));

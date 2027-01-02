@@ -191,7 +191,8 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    replayed `widget` call seeds the next turns' taint (`OUTSIDE_TEXT_TOOLS`). `widget` is in `position_gate.EGRESS_TOOLS`, so a save
    whose sources hold the turn's own coordinates is refused before it runs.
    The owner's location is never put into a URL unless the owner typed it.
-4. **Bounded fetches.** JSON or text only, at most 2 MB a source, per-host throttling
+4. **Bounded fetches.** JSON, text, or a PNG, JPEG, WebP or GIF picture told by its first bytes
+   (since 2027-01-02, so a webcam's still refreshes with the run), at most 2 MB a source, per-host throttling
    (`host_throttle`), a per-run wall clock, one run per widget at a time (taps coalesce).
 5. **Fetched text never steers Dave unescaped.** Alert words come from `alert_template` with
    fields cleaned (letters, digits, `.-_ `) and capped at 40 characters each; a woken turn sees
