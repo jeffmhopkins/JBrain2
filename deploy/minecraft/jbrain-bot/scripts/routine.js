@@ -93,6 +93,9 @@ export const REST_MAX_TICKS = 2400;
 export const SHOT_HOLES = 3;
 // A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
 export const WALK_GAIN = 4;
+// A table the game didn't place: tried again this many blocks aside, this many times a day.
+export const TABLE_ASIDE = 3;
+export const TABLE_ASIDES = 2;
 // Mine sites skipped in a row for a walk there that failed, before such walks are faults.
 export const SITE_WALK_SKIPS = 4;
 export const CRAWLS_MAX = 6;
@@ -286,6 +289,11 @@ export const pickaxeStep = (obs, inv, st) => {
   if (sticks >= 2 && inv.crafting_table && !home.table) {
     // Set down once a day: one the home still doesn't count was put down out of its reach.
     if (st.wood_placed) return null;
+    if (st.table_aside && pos.x !== undefined) {
+      st.table_aside = false;
+      const [dx, dz] = HEADINGS[(st.table_fails ?? 0) % 4];
+      return step("go_to", { x: pos.x + dx * TABLE_ASIDE, z: pos.z + dz * TABLE_ASIDE }, tag);
+    }
     return step("place", { block: "crafting_table", at: "ahead" }, tag);
   }
   if (sticks < 2 && planks >= 2) return step("craft", { item: "stick", count: 4 }, tag);
@@ -1257,6 +1265,15 @@ export const learn = (s, answer, st) => {
     return;
   }
   if (s.wood && s.verb === "place" && status === "done") st.wood_placed = true;
+  // A table the game took and didn't place (trial 71, fresh from placing its bed: three in a
+  // row stopped the run): a step aside and tried again from there, no fault, a few a day.
+  if (s.wood && s.verb === "place" && status !== "done" && !outcome.startsWith("interrupted:") && !outcome.startsWith("busy with")) {
+    st.table_fails = (st.table_fails ?? 0) + 1;
+    if (st.table_fails <= TABLE_ASIDES) {
+      st.table_aside = true;
+      return;
+    }
+  }
   if (s.wood && s.verb === "collect" && !outcome.startsWith("interrupted:")) {
     // None of that kind in reach is no fault: the next kind is looked for.
     // Broken but none picked up (lost, or a full pack) counts as none: no stripping the
@@ -1410,6 +1427,7 @@ export const learn = (s, answer, st) => {
     if (st.wood_roams) st.wood_heading = ((st.wood_heading ?? 0) + 1) % 4;
     st.wood_roams = 0;
     st.wood_placed = false;
+    st.table_fails = 0;
     st.upgrade_tried = false;
     st.rest_done = false;
     st.rest_from = null;
