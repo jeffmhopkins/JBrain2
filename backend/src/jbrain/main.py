@@ -344,6 +344,7 @@ from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
 from jbrain.coder import llm_route as coder_llm_route
 from jbrain.coder import mcp_route as coder_mcp_route
+from jbrain.coder import preview as coder_preview
 from jbrain.coder import pty_bridge as coder_pty
 from jbrain.coder import routes as coder_routes
 from jbrain.coder import supervisor as coder_sup
@@ -3710,6 +3711,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(coder_routes.router, prefix="/api")
     app.include_router(coder_pty.router, prefix="/api")
     app.include_router(coder_vnc.router, prefix="/api")
+    app.include_router(coder_preview.router, prefix="/api")
+    app.include_router(coder_preview.host_router)
     # The job launcher: owner REST proxy + run mirror + share mint, the owner terminal WS,
     # and the public results/download surface (no owner dep). All owner-gated except the
     # public jlaunch_share reads, which are token-in-path + rate-limited + noindex.

@@ -42,6 +42,8 @@ import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLo
 import type { AprsRoster, AprsStationDetail } from "../aprsStations";
 import type {
   CoderCreate,
+  CoderPreviewOn,
+  CoderPreviewState,
   CoderSession,
   CoderSessionDetail,
   CoderSettings,
@@ -13713,6 +13715,29 @@ export const api = {
     const init =
       opts.desktop === undefined ? { method: "POST" } : jsonInit("POST", { desktop: opts.desktop });
     return (await request(path, init)).json();
+  },
+
+  /** The Preview tab's state (CODER_SESSIONS_PLAN C4): on or off, whether the box has a
+   * preview address, and the ports something serves on now. 409 unless running. */
+  async coderPreview(sid: string): Promise<CoderPreviewState> {
+    return (await request(`/api/coder/sessions/${encodeURIComponent(sid)}/preview`)).json();
+  },
+
+  /** Turn the preview on (or onto another port): a fresh host, and the one-time address the
+   * frame signs in at. */
+  async coderPreviewOn(sid: string, port: number): Promise<CoderPreviewOn> {
+    const path = `/api/coder/sessions/${encodeURIComponent(sid)}/preview`;
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ port }),
+    };
+    return (await request(path, init)).json();
+  },
+
+  async coderPreviewOff(sid: string): Promise<void> {
+    const path = `/api/coder/sessions/${encodeURIComponent(sid)}/preview`;
+    await request(path, { method: "DELETE" });
   },
 
   /** A one-time ticket for the desktop viewer's socket (C6b): the viewer's frame is opaque

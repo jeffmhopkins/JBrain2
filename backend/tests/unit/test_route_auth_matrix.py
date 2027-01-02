@@ -109,6 +109,30 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("GET", "/api/widget-share/{token}"): "token in path",
     ("GET", "/api/widget-share/{token}/picture"): "token in path",
     ("POST", "/api/widget-share/{token}/redraw"): "token in path; takes no body",
+    (
+        "GET",
+        "/__coder_preview/{slug}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
+    (
+        "GET",
+        "/__coder_preview/{slug}/{path:path}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
+    (
+        "HEAD",
+        "/__coder_preview/{slug}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
+    (
+        "HEAD",
+        "/__coder_preview/{slug}/{path:path}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
+    (
+        "POST",
+        "/__coder_preview/{slug}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
+    (
+        "POST",
+        "/__coder_preview/{slug}/{path:path}",
+    ): "Coder preview host: its own one-time cookie, never the session (coder/preview.py)",
     ("GET", "/s/{slug}"): "JShare: slug in path; Caddy strips cookies",
     ("GET", "/s/{slug}/{path:path}"): "JShare: slug in path; Caddy strips cookies",
     ("HEAD", "/s/{slug}"): "JShare: slug in path; Caddy strips cookies",

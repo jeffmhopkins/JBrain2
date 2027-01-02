@@ -55,3 +55,21 @@ export interface CoderSettings {
   code_hosts_default: string[];
   [key: string]: unknown;
 }
+
+/** The Preview tab's state (`GET /api/coder/sessions/{sid}/preview`). */
+export interface CoderPreviewState {
+  on: boolean;
+  port: number | null;
+  /** The box has a preview address (a tunnel wildcard base host). */
+  available: boolean;
+  /** The preview ports something answers on now. */
+  listening: number[];
+}
+
+/** A preview turned on: its host and the one-time address the frame signs in at. */
+export interface CoderPreviewOn {
+  on: true;
+  port: number;
+  host: string;
+  enter_url: string;
+}

@@ -39,9 +39,28 @@ case "$host" in
 		;;
 esac
 
+# The Coder preview (jbrain.coder.preview): <16 hex>-coder.<host> is one session's dev server,
+# rewritten onto the api's /__coder_preview/<slug>, which checks the host, the slug and the
+# preview's own cookie before anything reaches the sandbox. X-JBrain-Ingress is overwritten,
+# so only this site can name the ingress the route requires.
 cat > "$dir/preview.caddy" <<EOF
 http://*.${host} {
-	respond 404
+	@coder header_regexp coder Host ^([0-9a-f]{16})-coder\\.
+	handle @coder {
+		request_body {
+			max_size 2MB
+		}
+		rewrite * /__coder_preview/{re.coder.1}{uri}
+		reverse_proxy api:8000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up X-JBrain-Ingress coder-preview
+			header_up -X-JBrain-Device
+		}
+	}
+	handle {
+		respond 404
+	}
 }
 EOF
 

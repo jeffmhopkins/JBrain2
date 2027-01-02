@@ -870,6 +870,47 @@ describe("CoderSessionScreen", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     await screen.findAllByText(/Stopped · the disk is kept/);
     expect(sockets).toHaveLength(0);
-    expect(screen.getByRole("tab", { name: /Preview/ })).toBeDisabled();
+    // A stopped session's Preview offers Start again, and asks the api nothing.
+    const state = vi.spyOn(api, "coderPreview");
+    fireEvent.click(screen.getByRole("tab", { name: /Preview/ }));
+    expect(screen.getAllByRole("button", { name: /Start again/ })).toHaveLength(1);
+    expect(state).not.toHaveBeenCalled();
+  });
+
+  it("splits Preview over the chat, and its expand button sets the chat aside", async () => {
+    vi.spyOn(api, "coderPreview").mockResolvedValue({
+      on: true,
+      port: 5173,
+      available: true,
+      listening: [5173],
+    });
+    vi.spyOn(api, "coderPreviewOn").mockResolvedValue({
+      on: true,
+      port: 5173,
+      host: "0123456789abcdef-coder.box.example",
+      enter_url: "https://0123456789abcdef-coder.box.example/.jbrain-preview/enter?t=x",
+    });
+    const { container } = render(
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
+    const stage = container.querySelector(".coder-stage") as HTMLElement;
+    const chat = container.querySelector(".coder-split-chat") as HTMLElement;
+    fireEvent.click(screen.getByRole("tab", { name: /Preview/ }));
+    const frame = await screen.findByTitle("Session preview");
+    expect(stage).toHaveClass("coder-split");
+    expect(frame.closest(".coder-split-top")).not.toBeNull();
+    expect(chat).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Full height" }));
+    expect(chat).not.toBeVisible();
+    expect(frame.closest(".coder-split-full")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the chat" }));
+    expect(chat).toBeVisible();
+    // Leaving the tab gives the chat back even while expanded.
+    fireEvent.click(screen.getByRole("button", { name: "Full height" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Preview/ }));
+    await screen.findByTitle("Session preview");
+    expect(chat).toBeVisible();
   });
 });
