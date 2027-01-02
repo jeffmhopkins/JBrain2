@@ -1541,6 +1541,10 @@ sleep in a bed at all.
     high: in water a jump does nothing, and no step is dug by water. Wading at such a
     bank, it now places a block under its own feet in the water (three a walk at most,
     with four kept back) and steps out from there. Checked live in that pocket.
+    Trial 68 (seed 259912794) killed three sheep for two wool, then spent its first
+    afternoon waiting by lambs for wool to grow back. Lambs, named and tamed sheep are
+    no reason to wait: with none shorn among the sheep it won't take, the shear says so
+    and the routine walks its next leg on from them.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

@@ -3026,7 +3026,8 @@ test("shear walks to the nearest sheep it may shear, shears it and picks up its 
   const named = sim.overworld.spawnMob("minecraft:sheep", { x: 2, y: 64, z: 0 }, { nameTag: "Fluffy" });
   const lamb = sim.overworld.spawnMob("minecraft:sheep", { x: 3, y: 64, z: 0 }, { baby: true });
   send({ op: "shear", id: "none" });
-  assert.match(last().why, /no sheep the bot may shear/);
+  // A lamb and a named one: nothing to wait by, so the routine walks on.
+  assert.match(last().why, /^no sheep the bot may shear within 40 blocks: none near will grow wool soon$/);
   const sheep = sim.overworld.spawnMob("minecraft:sheep", { x: 8, y: 64, z: 0 }, { color: "red" });
   // Wool already lying by it is someone else's: never walked to, never counted.
   sim.overworld.dropItem(new ItemStack("minecraft:blue_wool", 5), { x: 9.5, y: 64, z: 1 });
@@ -3037,6 +3038,9 @@ test("shear walks to the nearest sheep it may shear, shears it and picks up its 
   assert.equal(sheep.sheared, true);
   assert.equal(sheep.health, 20, "never hit");
   assert.ok(!named.sheared && !lamb.sheared);
+  // A shorn one by it grows wool back: the plain answer, which the routine waits on.
+  send({ op: "shear", id: "shorn" });
+  assert.match(last().why, /^no sheep the bot may shear within 40 blocks$/);
   assert.equal(final("sh").obs.inv.red_wool, 2);
   assert.equal(final("sh").obs.inv.blue_wool, undefined);
   // Sheared already: none left to shear.
