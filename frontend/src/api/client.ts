@@ -267,10 +267,17 @@ export interface WidgetTasks {
 /** A widget's standing schedule, in the box's words and the parts the editor fills. */
 export interface WidgetScheduleLine {
   words: string;
-  freq: "daily" | "weekdays" | "weekly";
+  freq: "daily" | "weekdays" | "weekly" | "hours";
+  /** For hours, its one time is the first run's. */
   times: string[];
   /** 0 (Sunday) to 6, for weekly. */
   days: number[];
+  /** For hours: how many hours apart. */
+  every?: number;
+  /** The last local day it runs, YYYY-MM-DD, or null for good. */
+  until?: string | null;
+  /** Its until has passed, so it runs no more. */
+  ended?: boolean;
   tz: string;
   next_run_at: string | null;
   failures: number;
@@ -12997,7 +13004,13 @@ export const api = {
   /** Set the widget's schedule in the owner's zone, or clear it with null. */
   async setWidgetSchedule(
     id: string,
-    schedule: { freq: string; times: string[]; days: number[] } | null,
+    schedule: {
+      freq: string;
+      times: string[];
+      days: number[];
+      every?: number;
+      until?: string | null;
+    } | null,
   ): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/schedule`;
     const init = schedule ? jsonInit("PUT", schedule) : { method: "DELETE" };

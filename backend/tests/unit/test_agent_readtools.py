@@ -2172,10 +2172,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "38a7ba9f44d2a06419bef7355a7fc2d13f57f612db6d9b59a1f397a9b5522551",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
+        # v2: a widget kept fresh is a widget schedule, never a run of future tasks.
         "future_task.tool": (
             "future_task",
-            1,
-            "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
+            2,
+            "71635f16f111269d42fbdeafd04097f3d6113280d67166a9e0c94577db736c44",
         ),
         # A fetch-compute-draw loop saved once and rerun in one step (WIDGETS_PLAN.md W1); v2:
         # the card's controls (W2); v3: watches, the alert words and hold (W3); v4: `files`,
@@ -2194,11 +2195,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: save from a builder's desk draft (W4b).
         # v19: widget desk puts its latest values on the desk; its big view is a named canvas.
         # v20: a picture can be a source (a webcam's newest still); a helper's text write-ups.
-        # v21: {now} in a source's query busts a CDN's cache with the run's clock.
+        # v21: every few hours until a day, one OK (the card's Allow after outside text).
+        # v22: {now} in a source's query busts a CDN's cache with the run's clock.
         "widget.tool": (
             "widget",
-            21,
-            "973ca83e85beed979f4232f826487c381d7573249d73968851c00ac2e5c80ae8",
+            22,
+            "f65b980a369e37046a5ec0d428352f4bf1d960918e96e06b461e5e66c4289d99",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

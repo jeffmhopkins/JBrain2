@@ -759,6 +759,9 @@ class ToolContext:
     # owner (a future task booked outright) asks instead. Per turn, like the memos above, but
     # seeded with what the turn's replayed history and attachments brought in (`outside_seed`).
     outside_reads: list[str] = field(default_factory=list)
+    # The refusal cards this turn has shown, by limit: a turn that tries four bookings against one
+    # full limit shows one card, not four (owner, 2027-01-02).
+    refusals_shown: set[str] = field(default_factory=set)
 
     @property
     def read_outside(self) -> bool:

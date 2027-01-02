@@ -138,6 +138,8 @@ log = structlog.get_logger()
 APPROVAL_VIEW: Final = "widget_approval"
 CARD_VIEW: Final = "widget_card"
 RECEIPT_VIEW: Final = "watch_receipt"
+# The one-tap ask for a schedule Dave set after outside text (agent/WidgetScheduleAsk.tsx).
+SCHEDULE_ASK_VIEW: Final = "widget_schedule_ask"
 PROVENANCE_WIDGET: Final = "widget"
 _STDERR_TAIL = 600
 # A Python warning as the interpreter prints it (`<string>:46: DeprecationWarning: ...`), followed
@@ -1086,6 +1088,31 @@ def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload |
     )
 
 
+def schedule_ask_view(
+    widget: Widget,
+    schedule: widgetschedule.Schedule,
+    *,
+    outside: str = "",
+    researches: bool = False,
+) -> ViewPayload:
+    """The owner's one tap for a schedule asked after outside text: its words, and the stored
+    form the card sends back through the owner's own schedule route. It names the outside text
+    and whether each run also researches, so the owner weighs what a run costs."""
+    return ViewPayload(
+        view=SCHEDULE_ASK_VIEW,
+        data={
+            "widget_id": widget.id,
+            "session_id": widget.session_id,
+            "name": widget.name,
+            "title": widget.shown_title,
+            "words": schedule.words(),
+            "schedule": schedule.stored(),
+            "outside": outside,
+            "researches": researches,
+        },
+    )
+
+
 def receipt_view(
     watch: Watch, widget: Widget, *, now: datetime, reason: str = "", outside: str = ""
 ) -> ViewPayload:
@@ -1690,18 +1717,30 @@ def build_widget_handlers(
             await repo.set_schedule(scoped, session_id, widget.id, None, now=utcnow())
             return ToolOutput(f"{widget.name} no longer runs on a schedule.", result_brief="off")
         try:
-            schedule = widgetschedule.parse(arguments, ctx.timezone)
+            schedule = widgetschedule.parse(arguments, ctx.timezone, now=utcnow())
         except widgetschedule.ScheduleError as exc:
             return ToolOutput(f"Didn't schedule {widget.name}: {exc}", result_brief="refused")
         if not may_save(ctx):
+            if not widget.approved:
+                # Allow could only fail on a widget that doesn't run yet.
+                return ToolOutput(
+                    f"Didn't schedule {widget.name}: it waits for the owner's OK on its card"
+                    " first.",
+                    result_brief="refused",
+                )
             # Each run fetches the owner's approved feeds: a page read this turn must not be
-            # what sets how often.
+            # what sets how often, so the owner sets it with one tap on the words it will keep.
             return ToolOutput(
-                f"Didn't schedule {widget.name}: only the owner's own turn sets a schedule,"
-                " before anything outside was read (a fetch, a search, a widget run or list)."
-                " If the owner asked for it, tell them it takes on their next message: call"
-                " widget schedule first in that turn.",
-                result_brief="refused",
+                f"Asked the owner to run {widget.name} {schedule.words()}: the card shows"
+                " exactly that, and it starts once they tap Allow (it came after outside text"
+                " this turn). Tell them it's waiting on that one tap.",
+                view=schedule_ask_view(
+                    widget,
+                    schedule,
+                    outside=outside_source(ctx.outside_reads),
+                    researches=widget.research is not None,
+                ),
+                result_brief="asked",
             )
         done = await repo.set_schedule(scoped, session_id, widget.id, schedule, now=utcnow())
         if done is None:
@@ -1748,6 +1787,8 @@ def build_widget_handlers(
             )
             spec = widgetschedule.stored(w.schedule)
             runs = f"; runs {spec.words()} ({spec.tz})" if spec is not None else ""
+            if spec is not None and spec.ended(utcnow()):
+                runs += ", ended: its last day has passed"
             helper = widgetresearch.stored(w.research)
             if helper is not None:
                 runs += f"; its helper researches {helper.name}" + (

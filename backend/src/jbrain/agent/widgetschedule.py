@@ -1,6 +1,8 @@
 """A widget's standing schedule (WIDGET_HELPERS_PLAN.md §2, W2): daily, weekdays or weekly at
-1 to 4 local times, so "every weekday at 7:00" runs a widget the way a watch (48 hours at most)
-never could.
+1 to 4 local times, or every few hours from a start time, so "every weekday at 7:00" or "every 6
+hours" runs a widget the way a watch (48 hours at most) never could. Any of them may end on an
+`until` day: "every 6 hours until my trip on the 12th" is one schedule, not a run of chat tasks
+(owner, 2027-01-02).
 
 The next time comes from `tasks/schedule.py`'s `next_run_after`, once per time, and the earliest
 wins. Times are the owner's local wall clock in the zone stored with the schedule, so 7:00 stays
@@ -13,13 +15,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from jbrain.tasks.schedule import FREQS, ScheduleSpec, next_run_after
 
 MAX_TIMES: Final = 4
+# "Every N hours" divides the day, so its times stay the same wall-clock hours every day.
+EVERY_HOURS: Final = (1, 2, 3, 4, 6, 8, 12)
+HOURS: Final = "hours"
+# How far ahead an end day may be: a trip or a season, not an open-ended "for good".
+MAX_UNTIL_DAYS: Final = 366
 LATE: Final = timedelta(hours=2)
 # Scheduled runs failed in a row before the one push that says so.
 FAIL_TELL_AFTER: Final = 3
@@ -37,36 +44,73 @@ class Schedule:
     times: tuple[str, ...]
     days: tuple[int, ...] = ()
     tz: str = "UTC"
+    # For `hours`: how many hours apart, from its one time.
+    every: int = 0
+    # The last local day it runs on, ISO; None runs for good.
+    until: str | None = None
 
     def stored(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "freq": self.freq,
             "times": list(self.times),
             "days": list(self.days),
             "tz": self.tz,
         }
+        if self.every:
+            out["every"] = self.every
+        if self.until:
+            out["until"] = self.until
+        return out
+
+    def run_times(self) -> tuple[str, ...]:
+        """Its wall-clock times each day: an `hours` schedule's start and every step after."""
+        if self.freq != HOURS:
+            return self.times
+        h, m = (int(p) for p in self.times[0].split(":"))
+        return tuple(
+            sorted(f"{(h + k * self.every) % 24:02d}:{m:02d}" for k in range(24 // self.every))
+        )
 
     def next_after(self, after: datetime) -> datetime | None:
-        """The earliest of its times strictly after `after`, in UTC."""
+        """The earliest of its times strictly after `after`, in UTC; None past its `until`."""
+        freq = "daily" if self.freq == HOURS else self.freq
         found = [
             next_run_after(
-                ScheduleSpec(kind="repeat", freq=self.freq, days=self.days, time=t, tz=self.tz),
+                ScheduleSpec(kind="repeat", freq=freq, days=self.days, time=t, tz=self.tz),
                 after,
             )
-            for t in self.times
+            for t in self.run_times()
         ]
         due = [f for f in found if f is not None]
-        return min(due) if due else None
+        first = min(due) if due else None
+        if first is not None and self.until is not None:
+            zone = ZoneInfo(self.tz)
+            if first.astimezone(zone).date() > date.fromisoformat(self.until):
+                return None
+        return first
+
+    def ended(self, now: datetime) -> bool:
+        return self.until is not None and self.next_after(now) is None
 
     def words(self) -> str:
-        """How the owner reads it: "weekdays at 7:00 AM and 5:30 PM"."""
+        """How the owner reads it: "weekdays at 7:00 AM and 5:30 PM", "every 6 hours from
+        3:00 AM until Tue, Jan 12"."""
+        end = f" until {_day_words(self.until)}" if self.until else ""
+        if self.freq == HOURS:
+            step = "every hour" if self.every == 1 else f"every {self.every} hours"
+            return f"{step} from {_clock(self.times[0])}{end}"
         when = " and ".join(_clock(t) for t in self.times)
         if self.freq == "daily":
-            return f"every day at {when}"
+            return f"every day at {when}{end}"
         if self.freq == "weekdays":
-            return f"weekdays at {when}"
+            return f"weekdays at {when}{end}"
         names = ", ".join(_DAY_NAMES[d].capitalize() for d in self.days)
-        return f"{names} at {when}"
+        return f"{names} at {when}{end}"
+
+
+def _day_words(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%a}, {d:%b} {d.day}"
 
 
 def _clock(hhmm: str) -> str:
@@ -121,15 +165,50 @@ def _zone(tz: str | None) -> str:
     return tz
 
 
-def parse(raw: Mapping[str, Any], tz: str | None) -> Schedule:
-    """A schedule from a tool call or the app: `freq`, `times` (a list, or one time), and for
-    weekly, `days`. The zone is the owner's display zone, never the caller's."""
+def _every(raw: object) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw not in EVERY_HOURS:
+        listed = ", ".join(str(n) for n in EVERY_HOURS)
+        raise ScheduleError(f"every is how many hours apart: one of {listed}.")
+    return raw
+
+
+def _until(raw: object, today: date | None) -> str | None:
+    if raw in (None, ""):
+        return None
+    try:
+        day = date.fromisoformat(str(raw).strip()[:10])
+    except ValueError:
+        raise ScheduleError(f"{raw!r} isn't a day; give until as YYYY-MM-DD.") from None
+    # Only a new schedule is held to today; a stored one reads back even once it ended.
+    if today is not None:
+        if day < today:
+            raise ScheduleError(f"until {day.isoformat()} has already passed.")
+        if day > today + timedelta(days=MAX_UNTIL_DAYS):
+            raise ScheduleError(f"until is at most {MAX_UNTIL_DAYS} days ahead.")
+    return day.isoformat()
+
+
+def parse(raw: Mapping[str, Any], tz: str | None, *, now: datetime | None = None) -> Schedule:
+    """A schedule from a tool call or the app: `freq`, `times` (a list, or one time), for weekly
+    `days`, for hours `every` (the one time is its start), and an optional `until` day. The zone
+    is the owner's display zone, never the caller's. `now` checks a new `until` against today."""
     freq = str(raw.get("freq") or "").strip().lower()
-    if freq not in FREQS:
-        raise ScheduleError(f"freq must be one of {', '.join(sorted(FREQS))}.")
+    if freq not in FREQS and freq != HOURS:
+        raise ScheduleError(f"freq must be one of {', '.join(sorted({*FREQS, HOURS}))}.")
+    zone = _zone(tz)
+    today = now.astimezone(ZoneInfo(zone)).date() if now is not None else None
+    until = _until(raw.get("until"), today)
     given = raw.get("times")
     items = given if isinstance(given, list) else [given] if given else []
     times = tuple(sorted({_time(t) for t in items}))
+    if freq == HOURS:
+        if len(times) > 1:
+            raise ScheduleError("every few hours takes one time, the first run's, like 03:00.")
+        start = times or ("00:00",)
+        return _live(
+            Schedule(freq=freq, times=start, tz=zone, every=_every(raw.get("every")), until=until),
+            now,
+        )
     if not times:
         raise ScheduleError('a schedule needs times, like ["07:00"].')
     if len(times) > MAX_TIMES:
@@ -141,7 +220,14 @@ def parse(raw: Mapping[str, Any], tz: str | None) -> Schedule:
         days = tuple(sorted({_day(d) for d in listed}))
         if not days:
             raise ScheduleError('a weekly schedule needs days, like ["mon", "thu"].')
-    return Schedule(freq=freq, times=times, days=days, tz=_zone(tz))
+    return _live(Schedule(freq=freq, times=times, days=days, tz=zone, until=until), now)
+
+
+def _live(spec: Schedule, now: datetime | None) -> Schedule:
+    """A new schedule whose every slot is already behind it would be set and never run."""
+    if now is not None and spec.until is not None and spec.next_after(now) is None:
+        raise ScheduleError(f"its last run time on {spec.until} has already passed.")
+    return spec
 
 
 def stored(raw: Mapping[str, Any] | None) -> Schedule | None:

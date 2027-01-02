@@ -9,7 +9,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -2366,17 +2366,71 @@ async def test_schedule_takes_in_the_owners_clean_turn_in_his_zone(owners_turn: 
     assert "has no schedule" in await tool({"action": "unschedule", "name": "morning-stocks"}, ctx)
 
 
-async def test_schedule_after_outside_text_is_refused_and_says_how(owners_turn: None) -> None:
+# A last day ten days on: inside the year a schedule may run, whenever the suite runs.
+_SOON = (datetime.now(UTC) + timedelta(days=10)).date()
+
+
+async def test_schedule_after_outside_text_asks_with_one_card_and_sets_nothing(
+    owners_turn: None,
+) -> None:
     repo = FakeRepo()
-    repo.widgets["morning-stocks"] = _widget(name="morning-stocks")
+    repo.widgets["snow-watch"] = _widget(name="snow-watch")
     tool = _tool(repo)
-    refused = await tool(
-        {"action": "schedule", "name": "morning-stocks", "freq": "daily", "times": ["07:00"]},
+    asked = await tool(
+        {
+            "action": "schedule",
+            "name": "snow-watch",
+            "freq": "hours",
+            "every": 6,
+            "times": ["03:00"],
+            "until": _SOON.isoformat(),
+        },
+        _ctx(outside_reads=["web_fetch"], timezone="America/New_York"),
+    )
+    assert isinstance(asked, ToolOutput) and asked.result_brief == "asked"
+    assert "one tap" in asked
+    # Nothing runs until the owner taps Allow, which sets it through his own route.
+    assert repo.widgets["snow-watch"].schedule is None
+    assert asked.view is not None and asked.view.view == widgettools.SCHEDULE_ASK_VIEW
+    data = asked.view.data
+    assert data["words"] == f"every 6 hours from 3:00 AM until {_SOON:%a, %b} {_SOON.day}"
+    assert data["schedule"]["every"] == 6 and data["schedule"]["until"] == _SOON.isoformat()
+    assert data["outside"] and data["researches"] is False
+
+
+async def test_no_ask_card_for_a_widget_that_waits_for_its_ok(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["snow-watch"] = _widget(name="snow-watch", approved_at=None)
+    out = await _tool(repo)(
+        {"action": "schedule", "name": "snow-watch", "freq": "daily", "times": ["07:00"]},
         _ctx(outside_reads=["web_fetch"]),
     )
-    assert isinstance(refused, ToolOutput) and refused.result_brief == "refused"
-    assert "first in that turn" in refused
-    assert repo.widgets["morning-stocks"].schedule is None
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused" and out.view is None
+
+
+async def test_an_hours_schedule_takes_in_a_clean_turn(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["snow-watch"] = _widget(name="snow-watch")
+    done = await _tool(repo)(
+        {
+            "action": "schedule",
+            "name": "snow-watch",
+            "freq": "hours",
+            "every": 6,
+            "times": ["03:00"],
+            "until": _SOON.isoformat(),
+        },
+        _ctx(timezone="America/New_York"),
+    )
+    assert isinstance(done, ToolOutput) and done.result_brief == "scheduled"
+    assert repo.widgets["snow-watch"].schedule == {
+        "freq": "hours",
+        "times": ["03:00"],
+        "days": [],
+        "tz": "America/New_York",
+        "every": 6,
+        "until": _SOON.isoformat(),
+    }
 
 
 async def test_a_reminders_turn_cannot_schedule() -> None:
@@ -2390,7 +2444,8 @@ async def test_a_reminders_turn_cannot_schedule() -> None:
         )
     finally:
         reminder_depth.reset(token)
-    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    # It only asks: the owner's tap on the card is what sets it.
+    assert isinstance(out, ToolOutput) and out.result_brief == "asked"
     assert repo.widgets["morning-stocks"].schedule is None
 
 

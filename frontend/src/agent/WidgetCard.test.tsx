@@ -671,9 +671,34 @@ describe("widget_card, its research helper (W2c)", () => {
         freq: "weekly",
         times: ["07:00", "12:00"],
         days: [1, 4],
+        until: null,
       }),
     );
     expect(await screen.findByText("weekdays at 7:00 AM")).toBeTruthy();
+  });
+
+  it("every few hours keeps one start time, a spacing and a last day", async () => {
+    await openHelper();
+    const put = vi.spyOn(api, "setWidgetSchedule").mockResolvedValue(state({ helper, schedule }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Every few hours" }));
+    // One time only: the first run's, and no way to add more.
+    expect(screen.getByLabelText("Starting")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a time" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Starting"), { target: { value: "03:00" } });
+    fireEvent.change(screen.getByLabelText("Every"), { target: { value: "6" } });
+    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "2027-01-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("w1", {
+        freq: "hours",
+        times: ["03:00"],
+        days: [],
+        until: "2027-01-12",
+        every: 6,
+      }),
+    );
   });
 });
 

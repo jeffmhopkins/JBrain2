@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 21
+version: 22
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -147,7 +147,8 @@ params:
       type: string
       description: >-
         For watch: when it ends, an ISO time with its offset, at most 48 hours ahead (e.g.
-        launch plus one hour). Or give for_hours instead.
+        launch plus one hour). Or give for_hours instead. For schedule: the last local day it
+        runs, YYYY-MM-DD (up to a year ahead); leave it out to run for good.
     for_hours:
       type: number
       description: For watch, instead of until, how many hours from now it runs (at most 48).
@@ -175,13 +176,17 @@ params:
       description: For save, true removes the widget's research helper.
     freq:
       type: string
-      description: For schedule, daily, weekdays or weekly.
+      description: For schedule, daily, weekdays, weekly, or hours (every few hours).
+    every:
+      type: integer
+      description: For an hours schedule, how many hours apart, 1, 2, 3, 4, 6, 8 or 12.
     times:
       type: array
       items:
         type: string
       description: >-
-        For schedule, 1 to 4 local times of day in 24-hour HH:MM, e.g. ["07:00", "16:30"].
+        For schedule, 1 to 4 local times of day in 24-hour HH:MM, e.g. ["07:00", "16:30"]; for
+        an hours schedule, one: the first run's, e.g. ["03:00"] for 3, 9, 15 and 21.
     days:
       type: array
       items:
@@ -200,6 +205,7 @@ examples:
   - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}
   - {action: unwatch, name: "airspace-sweep"}
   - {action: schedule, name: "morning-stocks", freq: weekdays, times: ["07:00"]}
+  - {action: schedule, name: "snow-watch", freq: hours, every: 6, times: ["03:00"], until: "2027-01-12"}
   - {action: save, name: "morning-stocks", sources: [{name: "quote.json", url: "https://query1.finance.yahoo.com/v8/finance/chart/NVDA"}], research: {name: "outlook.json", brief: "Today's top stories about NVDA, each with whether it reads up, down or mixed", queries: ["NVDA stock news today"], fields: [{key: headline, type: string, max: 100}, {key: stance, type: enum, values: [up, down, mixed]}], rows: 5}, code: "import json\nq = json.load(open('artifacts/quote.json'))\nr = json.load(open('artifacts/outlook.json'))\nprint(json.dumps({'html': '<p>' + str(len(r['items'])) + ' stories</p>'}))"}
   - {action: list}
   - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
@@ -272,11 +278,15 @@ failed runs in a row tell the owner it stopped. A chat holds 3 watches, the box 
 widget. In the owner's own clean turn a watch starts at once; otherwise the owner gets a
 receipt card to allow it.
 
-To run it at set times for good ("every weekday at 7"), `widget schedule` it: daily, weekdays
-or weekly on chosen days, at 1 to 4 local times. Each run is the same as the owner's refresh,
-with no turn of yours, and its alert pushes once, never a wake (a widget with a watch leaves
-alerts to the watch). A slot the box missed by over two hours is skipped. Only the owner's own
-clean turn sets a schedule, like a rename; `widget unschedule` stops it. The widget list shows
+To run it at set times ("every weekday at 7", "every 6 hours until the 12th"), `widget
+schedule` it: daily, weekdays or weekly on chosen days at 1 to 4 local times, or `hours` every
+1 to 12 hours from a start time, for good or `until` a day up to a year ahead. This, not a
+watch (minutes apart, 48 hours at most) and never a run of future tasks, is how a widget keeps
+itself fresh for days: one schedule, one OK, no turn of yours per run. Each run is the same as
+the owner's refresh, and its alert pushes once, never a wake (a widget with a watch leaves
+alerts to the watch); put what should reach the owner in its alert. A slot the box missed by
+over two hours is skipped. In the owner's own clean turn it takes at once; otherwise the owner
+gets one card with its words and an Allow. `widget unschedule` stops it. The widget list shows
 each schedule.
 
 **A research helper** is for what no feed gives: the morning's analyst view, the day's top
