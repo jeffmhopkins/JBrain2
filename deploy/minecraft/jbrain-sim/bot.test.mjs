@@ -1804,6 +1804,36 @@ test("a zombie that hurts an armed, healthy bot is fought back, cutting into the
   assert.ok(of(null).some((l) => l.reflex === "defend" && l.result === "done" && l.outcome === "killed"));
 });
 
+test("a shooter that hurt it from past sword reach, or fled a fight, holes the routine up", () => {
+  const bot = spawn();
+  bot.inventory.setItem(20, new ItemStack("minecraft:wooden_sword", 1));
+  bot.health.currentValue = 10;
+  // By day, when a hole is a rest.
+  sim.timeOfDay = 5000;
+  // Shot from 12 off: no fight starts, but the routine's next step is a hole out of range.
+  const sk = sim.overworld.spawnMob("minecraft:skeleton", { x: 12, y: 64, z: 0 });
+  send({ op: "plan", id: "p0", fresh: true });
+  assert.equal(final("p0").step.verb, "shear");
+  sim.hurt(bot, sim.overworld.handle(sk));
+  loops(1);
+  assert.ok(!of(null).some((l) => l.status === "reflex"));
+  send({ op: "plan", id: "p1", fresh: true });
+  assert.deepEqual([final("p1").step.verb, final("p1").step.why], ["hole_up", "shot at and hurt: a hole where it is, out of the arrows, to heal"]);
+  // One close enough to fight, that then gets away from the fight: the same.
+  sim.advance(R.HURT_TICKS + R.LOOP_TICKS);
+  sk.loc = { x: 2, y: 64, z: 0 };
+  sim.hurt(bot, sim.overworld.handle(sk));
+  loops(1);
+  assert.equal(of(null).filter((l) => l.status === "reflex" && !l.result).at(-1).reflex, "defend");
+  send({ op: "plan", id: "p2", fresh: true });
+  assert.equal(final("p2").step.verb, "wait");
+  sk.loc = { x: 2 + R.ATTACK_LOST + 4, y: 64, z: 0 };
+  loops(2);
+  assert.ok(of(null).some((l) => l.reflex === "defend" && l.result === "failed" && l.outcome === "lost"));
+  send({ op: "plan", id: "p3", fresh: true });
+  assert.equal(final("p3").step.verb, "hole_up");
+});
+
 test("under rock an unarmed bot fights back with its pickaxe, as a tunnel is no way away", () => {
   const bot = spawn();
   bot.inventory.setItem(3, new ItemStack("minecraft:stone_pickaxe", 1));
