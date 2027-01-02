@@ -165,6 +165,7 @@ export const freshState = () => ({
   // Set when a night's sleep failed (a mob near, players up): the rest of the night is
   // spent in a covered hole, as a home in the open is where trial 6 died four times.
   hole_next: false,
+  shot_dark: false,
   // The bot is down its hole: it stays until the pack climbs out at sunup.
   in_hole: false,
   // A shooter hurt it and it got away (obs.shot_at): a rest hole next (SHOT_HOLES). `shot_hole`: the
@@ -818,6 +819,11 @@ export const decide = (obs, st, windingDown = false) => {
   if (obs.shot_at != null && obs.shot_at !== st.shot_seen) {
     st.shot_seen = obs.shot_at;
     st.shot = true;
+    // By dusk or dark: the night is spent dug in, not waited out in its range. Trial 75
+    // (2027-01-02) waited for dark by its bed while a witch threw potions at it, and died
+    // there four times.
+    const at = mod(int(obs.time?.tick ?? 0) || 0, DAY_TICKS);
+    if (phase(at) !== "day") st.shot_dark = true;
   }
   // Healed (or unread): a later shot starts over.
   if (!(Number(obs.health ?? Number.NaN) < REST_BELOW)) {
@@ -829,6 +835,8 @@ export const decide = (obs, st, windingDown = false) => {
   // never dug for hours later.
   const clock = mod(int(obs.time?.tick ?? 0) || 0, DAY_TICKS);
   if (clock < SHOT_FROM || clock >= SHOT_UNTIL) st.shot = false;
+  // A dark shot is that night's: forgotten by day.
+  else st.shot_dark = false;
   if (st.shot && !windingDown && st.shot_holes < SHOT_HOLES) return shotHole();
   const home = obs.home?.bed;
   if (!Array.isArray(home) || home.length !== 3) {
@@ -916,6 +924,9 @@ export const decide = (obs, st, windingDown = false) => {
     st.camp_placed = false;
     st.camp_tried = false;
   }
+  // Shot at by dusk or dark, where it stands: a walk home, to the chest or a wait by a
+  // camp bed would all be in its range.
+  if (st.shot_dark && !windingDown && now !== "day") return step("hole_up", {}, { why: "shot at by night: dug in, out of its range" });
   if (!windingDown && !st.full && now !== "day" && dist(pos, home) > CAMP_FAR) {
     if (st.camp_placed && !st.camp_tried) return step("sleep", {}, { camp: true });
     if (inv.straw_bed && !st.camp_tried) {
@@ -1397,6 +1408,7 @@ export const learn = (s, answer, st) => {
     st.shot = false;
     st.shot_hole = false;
     st.shot_holes = 0;
+    st.shot_dark = false;
     // Back at the bed, its kit restored: any site walk is to start again.
     st.deaths += 1;
     st.at_site = -1;
@@ -1450,6 +1462,7 @@ export const learn = (s, answer, st) => {
     // Out at sunup is a night done; a hole it couldn't dig or leave is a fault, and the
     // next night starts with the bed again.
     st.hole_next = false;
+    st.shot_dark = false;
     if (status === "done") {
       st.stored_tonight = false;
       st.armor_done = false;

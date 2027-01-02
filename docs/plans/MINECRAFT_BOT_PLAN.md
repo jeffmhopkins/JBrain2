@@ -1579,6 +1579,11 @@ sleep in a bed at all.
     then each walk back to its table was refused as it began: the game hands back the top
     of a column not loaded yet, and reading it throws. Such a column now reads as unknown,
     and the walk sets out as it would to a column not yet read.
+    Trial 75 (seed 180149142) had its bed, table and stone pickaxe on day one and dug
+    4 mines, 335 blocks and 2 ores in two days with no deaths. Then on its second evening
+    a witch by its home threw potions at it as it waited for dark, and it died there four
+    times. Shot at by dusk or dark, it now digs the night's hole where it stands, rather
+    than wait in range or walk home through it; by day, as before, the shot hole rests.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
