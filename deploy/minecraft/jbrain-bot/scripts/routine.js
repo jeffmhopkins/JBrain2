@@ -91,6 +91,9 @@ export const REST_MAX_TICKS = 2400;
 // by its bed four times, walked back to rest each time, and died four times. Tries of
 // that hole before it is healed again.
 export const SHOT_HOLES = 3;
+// A failed walk this much nearer its goal is sent again, CRAWLS_MAX times running.
+export const WALK_GAIN = 4;
+export const CRAWLS_MAX = 6;
 // The pack's holeDaylight (bot_rules HOLE_OUT_TICKS to 11000): a hole begun then rests.
 export const SHOT_FROM = 2000;
 export const SHOT_UNTIL = 11000;
@@ -1037,6 +1040,18 @@ export const learn = (s, answer, st) => {
   const outcome = String(answer.outcome || answer.why || "");
   const broken = int(answer.broken || 0) || 0;
   st.last_verb = s.verb;
+  // A walk that failed well on its way (a stair dug part way up, trial 66) is no fault, a
+  // few times running: three such tries stopped a bot climbing home from a mine. Only the
+  // fault is skipped; a tagged walk's own handling (a leg's turn, a rest) still runs.
+  const crawl =
+    s.verb === "go_to" &&
+    status !== "done" &&
+    !outcome.startsWith("busy with") &&
+    !outcome.startsWith("interrupted:") &&
+    gained(s, answer) >= WALK_GAIN &&
+    (st.crawls ?? 0) < CRAWLS_MAX;
+  if (crawl) st.crawls = (st.crawls ?? 0) + 1;
+  if (s.verb === "go_to" && status === "done") st.crawls = 0;
   st.at_gate = s.verb === "go_to" && outcome === "at its gate, shut";
   // Out of a cave by the walk home, whose end has home's height: climbs allowed, as the
   // pickaxe is still whole. Its own count, not the walks' faults: one it can't make stops
@@ -1045,7 +1060,7 @@ export const learn = (s, answer, st) => {
     if (status === "done") {
       st.in_cave = false;
       st.cave_tries = 0;
-    } else if ((st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
+    } else if (!crawl && (st.cave_tries = (st.cave_tries ?? 0) + 1) >= CAVE_TRIES) st.halt = `it fell into a cave by its mine site and couldn't climb out (${outcome})`;
     return;
   }
   st.walks = s.verb === "go_to" ? st.walks + 1 : 0;
@@ -1311,7 +1326,7 @@ export const learn = (s, answer, st) => {
     // A walk is no progress in itself: mines that keep failing, each at its own site, or
     // a craft that fails between walks to the chest and the bed, still add up.
     if (s.verb !== "go_to") st.fails = 0;
-  } else if (!(s.verb === "mine_to" && status === "refused") && s.verb !== "withdraw") {
+  } else if (!crawl && !(s.verb === "mine_to" && status === "refused") && s.verb !== "withdraw") {
     // An ore the pack won't plan a way to is skipped, and a pickaxe the chest hasn't is
     // the next kind asked for: neither is a fault.
     fail(st, outcome || status);
@@ -1497,6 +1512,15 @@ const learnWall = (s, answer, st, status, outcome) => {
   } else {
     st.wall_tried = true;
   }
+};
+
+/** How much nearer its goal a walk ended than it began (`s.from`, set as it was sent). */
+const gained = (s, answer) => {
+  const to = s.args ?? {};
+  const a = answer.at;
+  if (!s.from || !a || !Number.isFinite(Number(to.x)) || !Number.isFinite(Number(a.x))) return 0;
+  const d = (p) => Math.hypot(p.x - to.x, to.y === undefined ? 0 : p.y - to.y, p.z - to.z);
+  return d(s.from) - d(a);
 };
 
 const fail = (st, why) => {

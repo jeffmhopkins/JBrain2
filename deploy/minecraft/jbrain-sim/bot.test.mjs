@@ -552,6 +552,33 @@ test("in a pit under its goal, it digs a stair up one way till level with it", (
   assert.equal(sim.overworld.getBlock({ x: 1, y: 60, z: 0 }).typeId, "minecraft:air");
 });
 
+test("in an open cave under its goal, with no wall to dig a stair into, it towers up on blocks", () => {
+  const bot = spawn();
+  bot.straight = true;
+  // A floor and nothing else: every heading is open at its feet.
+  for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:stone");
+  bot.inventory.setItem(4, new ItemStack("minecraft:cobblestone", 16));
+  bot.location = { x: 0.5, y: 64, z: 0.5 };
+  // As the game: a jump lifts it, and it lands on what is under it.
+  bot.jump = () => {
+    bot.location = { ...bot.location, y: bot.location.y + 1.1 };
+    return true;
+  };
+  const move = bot.moveToLocation.bind(bot);
+  bot.moveToLocation = (loc, o) => (loc.y > Math.floor(bot.location.y) + 1 ? bot.moves.push({ ...loc, ...o }) : move(loc, o));
+  protectNone();
+  send({ op: "go_to", id: "g", to: { x: 0.5, y: 72, z: 0.5 } });
+  for (let i = 0; i < 600 && !final("g"); i++) {
+    loops(1);
+    let y = Math.floor(bot.location.y);
+    while (y > 63 && sim.overworld.getBlock({ x: 0, y: y - 1, z: 0 }).typeId === "minecraft:air") y -= 1;
+    // A jump (1.1 up) hangs a loop, as it is in the air that long.
+    if (bot.location.y - y > 1.5) bot.location = { ...bot.location, y };
+  }
+  assert.equal(final("g").outcome, "arrived", JSON.stringify(final("g")) + JSON.stringify(bot.location));
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 64, z: 0 }).typeId, "minecraft:cobblestone");
+});
+
 test("leaves at head height over open feet are dug, and the walk goes on with no jump", () => {
   const bot = direct();
   sim.overworld.setBlockAt({ x: 1, y: 65, z: 0 }, "minecraft:oak_leaves");
