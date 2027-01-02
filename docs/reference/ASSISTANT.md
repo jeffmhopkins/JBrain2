@@ -2315,10 +2315,11 @@ some X links just linked and others shown (owner 2027-01-02: "Sometimes I'd want
 x.com link just as a link, and other times I'd want it to actually show me the video"), so
 an x.com or twitter.com status link is a plain link unless the reply writes it with
 markdown's embed mark, `![label](https://x.com/…/status/<id>)`; jerv's prompt says to use it
-only when the owner asked to see the post or showing it is the point (`agent-jerv-v141`). The
+only for a post the owner asked to see, with its real status URL (`agent-jerv-v141`; one
+short line, since jerv's opening prompt sits at its character budget). The
 mark is dropped from the text, which shows the ordinary link, and a card sits under the
 paragraph or list item, once per post per message (a mark in a heading, quote or table
-reads as a plain link; the prompt says to keep shown posts in a paragraph or list item) (`agent/xpost.ts`, `agent/XPostCard.tsx`).
+reads as a plain link; the prompt says to write the mark in a paragraph) (`agent/xpost.ts`, `agent/XPostCard.tsx`).
 At rest the card is built only from `GET /api/agent/x/{id}` (name, handle, the post's words,
 and whether it carries a photo or video), owner-gated, fetched on-box by `web/x_card.py` from
 X's fixed oEmbed host (`publish.x.com`, asked about `x.com/i/status/<id>`, never a host the
