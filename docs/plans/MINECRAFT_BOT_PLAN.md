@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2027-01-01 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2027-01-02 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -1488,6 +1488,17 @@ sleep in a bed at all.
     On day 2 it had its three wool but stopped "stuck" on the leaves 5 blocks over its
     own crafting table: a hop to its own column is no move, and only a failed step
     sideways dug down. Standing over its goal, it now digs down through the canopy first.
+    Trial 60 (seed 538130391) was the best run yet: a bed, a furnace, a walled and lit
+    home, 15 mines, 907 blocks and 6 ores in three days with no deaths. Then a skeleton in
+    the birch wood by its home shot it at health 6; each time it ran 8 blocks (still in
+    bow range), walked back home to rest, and was shot again, four deaths in ten minutes.
+    Shot at and hurt, it now digs a covered hole where it got away to and rests there, out
+    of the arrows: a `hole_up` begun by day is a rest, out once healed (health 18) or
+    after 2400 ticks, and one begun at dusk still waits for the sun. A new retreat from a
+    shooter asks again, up to three holes until it is healed; a shot in the dark is
+    forgotten. Any `hole_up` begun between ticks 2000 and 11000 is now such a rest,
+    answering "rested"; one that runs into the night answers "out" at sunup and counts as
+    a night done. No new arg, so no update.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

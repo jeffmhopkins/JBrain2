@@ -2410,6 +2410,40 @@ test("hole_up digs down three, covers itself, waits for the sun, and climbs out 
   assert.notEqual(final("h3").status, "running");
 });
 
+test("hole_up begun by day rests in it until healed, and one begun at dusk waits for the sun", () => {
+  const ready = (time, health) => {
+    const bot = spawn();
+    sim.overworld.solidGround = true;
+    bot.straight = true;
+    bot.inventory.setItem(5, new ItemStack("minecraft:cobblestone", 4));
+    protectNone();
+    sim.timeOfDay = time;
+    bot.health.currentValue = health;
+    return bot;
+  };
+  const bot = ready(5000, 6);
+  send({ op: "hole_up", id: "r" });
+  for (let i = 0; i < 80 && sim.overworld.getBlock({ x: 0, y: 63, z: 0 }).typeId !== "minecraft:cobblestone"; i++) loops(1);
+  assert.deepEqual(feetAt(bot), [0, 61, 0]);
+  loops(20);
+  assert.equal(final("r"), undefined, "the sun is up, but it isn't healed");
+  bot.health.currentValue = 18;
+  for (let i = 0; i < 120 && !final("r"); i++) loops(1);
+  assert.deepEqual([final("r").status, final("r").outcome, final("r").hole], ["done", "rested", false]);
+  // Dug at dusk, well or not, it waits for the sun.
+  ready(14000, 20);
+  send({ op: "hole_up", id: "d" });
+  loops(60);
+  assert.equal(final("d"), undefined);
+  // Cut short after the dark and sent again by day, it still answers as a night's.
+  send({ op: "stop", id: "st" });
+  sim.timeOfDay = 5000;
+  protectNone();
+  send({ op: "hole_up", id: "d2" });
+  for (let i = 0; i < 120 && !final("d2"); i++) loops(1);
+  assert.deepEqual([final("d2").status, final("d2").outcome], ["done", "out"]);
+});
+
 test("hole_up digs in a desert's sand, never through ice", () => {
   const bot = spawn();
   sim.overworld.solidGround = true;

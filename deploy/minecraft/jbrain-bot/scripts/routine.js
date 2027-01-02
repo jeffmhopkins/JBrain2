@@ -86,6 +86,14 @@ export const REST_BELOW = 12;
 export const REST_UNTIL = 18;
 export const REGEN_HUNGER = 18;
 export const REST_MAX_TICKS = 2400;
+// Shot at and hurt, it holes up where it got away to, out of the arrows, rather than
+// walk home into them: trial 60 (2027-01-02, a birch wood) ran 8 blocks from a skeleton
+// by its bed four times, walked back to rest each time, and died four times. Tries of
+// that hole before it is healed again.
+export const SHOT_HOLES = 3;
+// The pack's holeDaylight (bot_rules HOLE_OUT_TICKS to 11000): a hole begun then rests.
+export const SHOT_FROM = 2000;
+export const SHOT_UNTIL = 11000;
 // Torches kept inside the home's wall, at its inner corners: a dark ring is where mobs
 // spawn by the bed (trial 17, 2026-12-31: four deaths inside its own wall in one night,
 // then a creeper took the bed). Two at its corners light all of it.
@@ -150,6 +158,12 @@ export const freshState = () => ({
   hole_next: false,
   // The bot is down its hole: it stays until the pack climbs out at sunup.
   in_hole: false,
+  // A shooter hurt it and it got away (obs.shot_at): a rest hole next (SHOT_HOLES). `shot_hole`: the
+  // hole it is in is that rest, not a night's.
+  shot: false,
+  shot_hole: false,
+  shot_holes: 0,
+  shot_seen: null,
   // A respawn saw its own things lying where it died: it goes back for them once, by day
   // (trial 8 lost two pickaxes and its whole kit and stopped for want of one).
   recover: false,
@@ -757,11 +771,29 @@ export const decide = (obs, st, windingDown = false) => {
   if (st.halt) return step("stop", {}, { why: st.halt });
   if (obs.dead) return step("respawn");
   if (st.leave) return step("leave_mine");
-  if (st.in_hole) return step("hole_up");
+  // By day the pack's hole is a rest: out once healed (its REST_HOLE_HEALTH, REST_UNTIL).
+  const shotHole = () => step("hole_up", {}, { shot: true, why: "shot at and hurt: a hole where it is, out of the arrows, to heal" });
+  if (st.in_hole) return st.shot_hole ? shotHole() : step("hole_up");
   // A reflex has the body (a flee, a fight), or a verb a lost answer left running: where
   // it ends up is unknown till done, and a step judged from here (a chest in reach) would
   // fail there.
   if (obs.running) return step("wait", {}, { why: `the bot is busy (${obs.running})` });
+  // Each retreat once: its tick is the pack's, so a new one reads as new.
+  if (obs.shot_at != null && obs.shot_at !== st.shot_seen) {
+    st.shot_seen = obs.shot_at;
+    st.shot = true;
+  }
+  // Healed (or unread): a later shot starts over.
+  if (!(Number(obs.health ?? Number.NaN) < REST_BELOW)) {
+    st.shot = false;
+    st.shot_holes = 0;
+  }
+  // Only while the pack's hole would be a rest (its holeDaylight): one begun at dusk is a
+  // night's, which the routine's own night decides, and a shot in the dark is forgotten,
+  // never dug for hours later.
+  const clock = mod(int(obs.time?.tick ?? 0) || 0, DAY_TICKS);
+  if (clock < SHOT_FROM || clock >= SHOT_UNTIL) st.shot = false;
+  if (st.shot && !windingDown && st.shot_holes < SHOT_HOLES) return shotHole();
   const home = obs.home?.bed;
   if (!Array.isArray(home) || home.length !== 3) {
     // Its things first, by day: trial 23 (2026-12-31) was shot down cutting wood for a new
@@ -1009,6 +1041,17 @@ export const learn = (s, answer, st) => {
     // Its word on where the body is, a cut short night or not. An answer without it (a
     // sidecar blip) is no word: the bot may well still be sealed in.
     if ("hole" in answer) st.in_hole = Boolean(answer.hole);
+    // A rest hole by day is no night done and no fault. Each one dug or refused counts; a
+    // shot after it (obs.shot_at) asks for another. One cut short is handled as any cut,
+    // and one that ran into the dark came out at sunup ("out"), a night done as any.
+    if (s.shot) {
+      st.shot_hole = st.in_hole;
+      if (!st.in_hole) {
+        st.shot_holes += 1;
+        st.shot = false;
+      }
+      if (!outcome.startsWith("interrupted:") && !(status === "done" && outcome === "out")) return;
+    }
   }
   if (s.wall && outcome.startsWith("busy with")) {
     st.pause = true;
@@ -1283,6 +1326,9 @@ export const learn = (s, answer, st) => {
     // Back by its bed: out of any cave.
     st.in_cave = false;
     st.cave_tries = 0;
+    st.shot = false;
+    st.shot_hole = false;
+    st.shot_holes = 0;
     // Back at the bed, its kit restored: any site walk is to start again.
     st.deaths += 1;
     st.at_site = -1;
