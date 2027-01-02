@@ -2646,6 +2646,17 @@ test("a mine's way back digs out a block over the head of a step up, for the jum
   for (let i = 0; i < 300 && !final("m"); i++) loops(1);
   assert.equal(final("m").status, "done", JSON.stringify(final("m")));
   assert.equal(sim.overworld.getBlock(head).typeId, "minecraft:air");
+  // Under gravel it is left: dug, the gravel would fall onto the bot.
+  send({ op: "despawn", id: "d" });
+  sim.overworld = new Dimension();
+  sim.logs.length = 0;
+  const under = jumpy(mine({ down: 3, length: 2 }));
+  for (let i = 0; i < 120 && Math.floor(under.location.x) < 1; i++) loops(1);
+  sim.overworld.setBlockAt(head, "minecraft:dirt");
+  sim.overworld.setBlockAt({ ...head, y: head.y + 1 }, "minecraft:gravel");
+  for (let i = 0; i < 300 && !final("m"); i++) loops(1);
+  assert.match(final("m").outcome, /stuck on the way back/);
+  assert.equal(sim.overworld.getBlock(head).typeId, "minecraft:dirt");
 });
 
 test("a strip mine stuck mid-stair walks home from the step it last stood on", () => {

@@ -800,7 +800,8 @@ const mineTask = (b, tick, kind, planOf) => {
         // never needs, and stuck 10 blocks under its home on the way back.
         const p = b.location;
         const here = { x: Math.floor(p.x), y: R.feetY(p.y), z: Math.floor(p.z) };
-        const jump = to.y > here.y ? [{ ...here, y: here.y + 2 }] : [];
+        // Not under sand or gravel, which would fall down its own column onto it.
+        const jump = to.y > here.y && !R.falls(idAt({ ...here, y: here.y + 3 })) ? [{ ...here, y: here.y + 2 }] : [];
         const block = [to, { ...to, y: to.y + 1 }, ...jump].find((l) => !R.passable(idAt(l)));
         if (block && s.clears < R.REDIGS_MAX && !R.isHazard(idAt(block)) && !mineBlocked(b, block)) {
           s.clears += 1;
