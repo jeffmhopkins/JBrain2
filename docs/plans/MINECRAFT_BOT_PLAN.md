@@ -1503,6 +1503,11 @@ sleep in a bed at all.
     timed out, and then waited out most of the day "for their wool to grow back". The shear
     now says when the wooly sheep near are ones it can't reach, and the routine walks a leg
     on from them as if none were in sight.
+    Trial 62 (seed 431164879) walked 420 blocks for sheep, made a home on a hill, mined,
+    and fought off a creeper; then an ore trip's way back up its stair stuck 10 blocks
+    under home, and three walks home ("stuck") stopped the run. A step up is a jump, so
+    the way back now also digs out a block over the head of where it stands. Still open:
+    a walk home from straight under it, which no climb plan yet handles.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

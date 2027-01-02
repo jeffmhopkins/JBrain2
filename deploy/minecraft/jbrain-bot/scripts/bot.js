@@ -795,7 +795,13 @@ const mineTask = (b, tick, kind, planOf) => {
         // Gravel or sand fallen into its stair, or a block in the way: dug out with what it
         // holds, hand or tool, a few times a trip. Trial 26 (2026-12-31) wore out its last
         // pickaxe down a mine, found its stair filled, and stopped stuck at y 37.
-        const block = [to, { ...to, y: to.y + 1 }].find((l) => !R.passable(idAt(l)));
+        // A step up needs room for the jump over where it stands too: trial 62 (2027-01-02)
+        // walked down a mine_to's stair past a block at head height, which a step down
+        // never needs, and stuck 10 blocks under its home on the way back.
+        const p = b.location;
+        const here = { x: Math.floor(p.x), y: R.feetY(p.y), z: Math.floor(p.z) };
+        const jump = to.y > here.y ? [{ ...here, y: here.y + 2 }] : [];
+        const block = [to, { ...to, y: to.y + 1 }, ...jump].find((l) => !R.passable(idAt(l)));
         if (block && s.clears < R.REDIGS_MAX && !R.isHazard(idAt(block)) && !mineBlocked(b, block)) {
           s.clears += 1;
           // The way home's allowance is for walking: a dig gets its own time on top.
