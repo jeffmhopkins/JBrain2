@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 20
+version: 21
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -226,7 +226,11 @@ schedule fetches the newest one, with no helper and no staged file. The code get
 inline them as `<img src="data:image/jpeg;base64,...">` (`base64.b64encode(open(
 'artifacts/cam.jpg','rb').read())`), reading its type from `artifacts/meta.json`'s sources'
 `content_type`, since the card is drawn offline. Pick the site's small size: the card's HTML is
-capped at 1 MB. A helper never brings a picture: it fills words and numbers only.
+capped at 1 MB. A helper never brings a picture: it fills words and numbers only. When the
+site's still sits behind a CDN that holds one address for hours, add `{now}` to its query
+(e.g. `...&_={now}`): the box fills it with the run's Unix seconds, so every run asks anew. A
+live stream's own snapshot or thumbnail address (often the player's `poster`) is the live
+grab; a widget never reads the video itself.
 
 **Find the feed, not the page.** A widget reads JSON or CSV, or a picture as above. Before saving, find the data
 endpoint behind what the owner wants: web_search for the site's API or a free JSON feed for it

@@ -2194,10 +2194,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: save from a builder's desk draft (W4b).
         # v19: widget desk puts its latest values on the desk; its big view is a named canvas.
         # v20: a picture can be a source (a webcam's newest still); a helper's text write-ups.
+        # v21: {now} in a source's query busts a CDN's cache with the run's clock.
         "widget.tool": (
             "widget",
-            20,
-            "13f8fe49517945f6123a0d520a5a5f587fb2e0672f64fcbcbbb1a113c93d1627",
+            21,
+            "973ca83e85beed979f4232f826487c381d7573249d73968851c00ac2e5c80ae8",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

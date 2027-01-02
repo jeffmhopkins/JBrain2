@@ -2,6 +2,7 @@
 set, and which input may fill an address. These are the security paths that keep a computed
 value out of a URL, so every refusal is here."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -230,15 +231,45 @@ def test_a_slot_is_refused(url: str, words: str) -> None:
         check_slots(url, (*_all(), *parse_controls([dots])))
 
 
+NOW = datetime(2027, 1, 2, 2, 33, 9, 500_000, tzinfo=UTC)
+
+
 def test_fill_url_encodes_every_value_as_one_piece() -> None:
     url = "https://api.example.com/d/{radius}?show={show}"
-    assert fill_url(url, {"radius": 40, "show": "low only"}) == (
+    assert fill_url(url, {"radius": 40, "show": "low only"}, NOW) == (
         "https://api.example.com/d/40?show=low%20only"
     )
-    assert fill_url(url, {"radius": 2.0, "show": "a/b?c#d"}) == (
+    assert fill_url(url, {"radius": 2.0, "show": "a/b?c#d"}, NOW) == (
         "https://api.example.com/d/2?show=a%2Fb%3Fc%23d"
     )
-    assert fill_url(url, {"radius": 1.5, "show": "x"}).startswith("https://api.example.com/d/1.5")
+    assert fill_url(url, {"radius": 1.5, "show": "x"}, NOW).startswith(
+        "https://api.example.com/d/1.5"
+    )
+
+
+def test_now_busts_a_cache_from_the_query_with_the_runs_clock() -> None:
+    url = "https://preview.example.com/thumbnail?stream=base&_={now}"
+    # No input backs {now}: the box fills it, so the owner's values can't.
+    assert check_slots(url, ()) == ["now"]
+    assert (
+        fill_url(url, {}, NOW) == "https://preview.example.com/thumbnail?stream=base&_=1798857189"
+    )
+    assert fill_url(url, {"now": "../x"}, NOW).endswith("_=1798857189")
+    assert slot_view(url, ()) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://api.example.com/{now}/x", "https://api.example.com/x#{now}"],
+)
+def test_now_is_refused_outside_the_query(url: str) -> None:
+    with pytest.raises(ControlError, match="outside the query"):
+        check_slots(url, ())
+
+
+def test_now_is_no_input_name() -> None:
+    with pytest.raises(ControlError, match="the run's clock"):
+        parse_controls([{**RADIUS, "name": "now"}])
 
 
 def test_fill_message_words_each_input() -> None:
