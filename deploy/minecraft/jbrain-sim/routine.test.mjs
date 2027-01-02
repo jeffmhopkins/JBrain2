@@ -783,13 +783,18 @@ test("with no home and a bed, it walks to the open ground found and puts the bed
   // No open ground in reach (trial 76, a forest): by day legs on to look again, each a
   // new heading, then a stop with why; by night the homeless holes.
   const lost = state();
-  const legs = [];
+  // A spiral: walked from each leg's end, no spot twice.
+  let at = { x: 101.5, y: 64, z: 201.5 };
+  const ends = new Set([`${at.x},${at.z}`]);
   for (let i = 0; i < r.SETTLE_LEGS; i++) {
-    const leg = r.decide(homeless(), lost);
+    const leg = r.decide(homeless({ pos: at }), lost);
     assert.deepEqual([leg.verb, leg.homeless], ["go_to", true]);
-    legs.push([leg.args.x, leg.args.z]);
+    at = { x: leg.args.x, y: 64, z: leg.args.z };
+    ends.add(`${at.x},${at.z}`);
   }
-  assert.deepEqual(legs.slice(0, 2), [[101.5 + r.SETTLE_LEG, 201.5], [101.5, 201.5 + r.SETTLE_LEG]]);
+  assert.equal(ends.size, r.SETTLE_LEGS + 1);
+  // Never in the dark: after the night's holes, the stop.
+  assert.notEqual(r.decide(homeless({ time: NIGHT }), state({ homeless_holes: r.HOLE_SPOTS })).verb, "go_to");
   r.learn(r.step("go_to", {}, { homeless: true }), { status: "failed", why: "stuck" }, lost);
   assert.equal(lost.fails, 0);
   assert.match(r.decide(homeless(), lost).why, /no open, level ground/);

@@ -221,6 +221,8 @@ export const freshState = () => ({
   bm_table: null,
   bm_failed: false,
   homeless_holes: 0,
+  // With a bed and no open ground near: legs walked on to look again, this run.
+  settle_legs: 0,
   homeless_moved: 0,
   camp_tried: false,
   // The time of day a rest at home began (null: not resting), and whether today's rest
@@ -798,10 +800,14 @@ const settleStep = (obs, st, windingDown = false) => {
   if (!spot) {
     // None in the pack's reach (trial 76, a forest: stopped with its bed made): by day a
     // straight leg on to look again, a few a run. Its nights are the homeless holes.
-    if (!windingDown && (st.settle_legs ?? 0) < SETTLE_LEGS && pos.x !== undefined) {
-      const [dx, dz] = HEADINGS[(st.settle_legs ?? 0) % 4];
-      st.settle_legs = (st.settle_legs ?? 0) + 1;
-      return step("go_to", { x: pos.x + dx * SETTLE_LEG, z: pos.z + dz * SETTLE_LEG }, { homeless: true });
+    const day = phase(int(obs.time?.tick ?? 0) || 0) === "day";
+    const legs = st.settle_legs ?? 0;
+    if (day && !windingDown && legs < SETTLE_LEGS && pos.x !== undefined) {
+      const [dx, dz] = HEADINGS[legs % 4];
+      // A square spiral, each pair of legs longer: same-length legs close back on the start.
+      const far = SETTLE_LEG * Math.ceil((legs + 1) / 2);
+      st.settle_legs = legs + 1;
+      return step("go_to", { x: pos.x + dx * far, z: pos.z + dz * far }, { homeless: true });
     }
     return step("stop", {}, { why: "no open, level ground near for a home" });
   }
