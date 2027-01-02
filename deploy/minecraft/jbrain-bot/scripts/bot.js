@@ -1091,7 +1091,8 @@ const holeUpTask = (b, tick) => {
       const day = R.holeDaylight(world.getTimeOfDay());
       // A rest that runs into the dark waits out the night as a night's hole would, and
       // answers as one: the routine's next day starts from it.
-      if (!day) s.dark = true;
+      // On the hole's record, which a resend from inside keeps.
+      if (!day && hole) hole.dark = true;
       const healed = !until || healthOf(b) >= until;
       if ((healed && day) || (tick >= s.waitUntil && (day || !until))) Object.assign(s, { phase: "open" });
       return null;
@@ -1109,8 +1110,9 @@ const holeUpTask = (b, tick) => {
       const to = plan.out.steps[j];
       if (!to) {
         b.stopMoving();
+        const dark = Boolean(hole?.dark);
         hole = undefined;
-        return ["done", { outcome: until && !s.dark ? "rested" : "out", at: at(b) }];
+        return ["done", { outcome: until && !dark ? "rested" : "out", at: at(b) }];
       }
       const r = stepTo(b, to, tick);
       if (r === "stuck") return ["failed", { why: "stuck climbing out of the hole" }];

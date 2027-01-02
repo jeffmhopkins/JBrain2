@@ -2435,6 +2435,13 @@ test("hole_up begun by day rests in it until healed, and one begun at dusk waits
   send({ op: "hole_up", id: "d" });
   loops(60);
   assert.equal(final("d"), undefined);
+  // Cut short after the dark and sent again by day, it still answers as a night's.
+  send({ op: "stop", id: "st" });
+  sim.timeOfDay = 5000;
+  protectNone();
+  send({ op: "hole_up", id: "d2" });
+  for (let i = 0; i < 120 && !final("d2"); i++) loops(1);
+  assert.deepEqual([final("d2").status, final("d2").outcome], ["done", "out"]);
 });
 
 test("hole_up digs in a desert's sand, never through ice", () => {
