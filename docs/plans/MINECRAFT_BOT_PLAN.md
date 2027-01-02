@@ -1521,6 +1521,11 @@ sleep in a bed at all.
     quarter round when a way won't dig, until level with it (at most 24 steps, with
     time of its own), once a walk. That also closes trial
     62's open case, a walk home from straight under it.
+    Trial 65 (seed 1318689573) started among mobs and died three times on day one,
+    running bare-handed from each one that hit it. With no bed, no sword and a tree in
+    sight by day, it now makes its camp tools first (a table where it stands, a wooden
+    sword, then a pickaxe), before the day's look for sheep; never a walk out for wood,
+    which still waits for the spare hours.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
