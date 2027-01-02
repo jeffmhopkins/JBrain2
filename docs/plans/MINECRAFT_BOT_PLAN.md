@@ -1575,6 +1575,10 @@ sleep in a bed at all.
     mountain. Dark all day, its mobs killed it four times before it ever saw the sky. A
     new body 8 or more under its column's top is now set on the ground above, as the
     game sets a player.
+    Trial 74 (seed 960807036) set down its table, walked sheep legs 114 blocks out, and
+    then each walk back to its table was refused as it began: the game hands back the top
+    of a column not loaded yet, and reading it throws. Such a column now reads as unknown,
+    and the walk sets out as it would to a column not yet read.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the

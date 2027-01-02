@@ -331,7 +331,14 @@ const standAt = (dimension, col) => {
   }
   if (!top) return null;
   const idAt = (y) => (y === top.location.y ? top.typeId : dimension.getBlock({ x, y, z })?.typeId);
-  return R.standingY(top.location.y, idAt);
+  // A column far off, not loaded yet: the game hands back its top, and reading it throws
+  // (trial 74: a walk home from 114 blocks out, refused three times as it began). Unknown,
+  // as an unread top is.
+  try {
+    return R.standingY(top.location.y, idAt);
+  } catch {
+    return null;
+  }
 };
 
 /** The nearest spot for a home on open ground (bot_rules homeSpot), or null. */
