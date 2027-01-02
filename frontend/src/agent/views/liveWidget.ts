@@ -15,6 +15,9 @@ export interface LiveWidget {
   running: boolean;
   /** The last tap's failure that the server didn't record (busy, unreachable). */
   error: string;
+  /** Why the refresh's research didn't rerun (paused, inside 15 minutes), in the box's words;
+   * its sources were still refreshed, so this is a note beside the picture, not a failure. */
+  note?: string;
 }
 
 type Listener = () => void;
@@ -132,6 +135,22 @@ export function runLiveWidget(id: string, action: string | null = null): Promise
   });
   inflight.next = next;
   return next.done;
+}
+
+/** The owner's refresh (the time chip, the sheet's Refresh): redraw from the sources now, then,
+ * on a widget with a research helper, start the helper, whose own run redraws it again when it
+ * finishes (the card polls while it researches). The owner expected refresh to rerun the helper
+ * (2027-01-02); jerv's `widget run` and a widget's own buttons stay sources-only. */
+export async function refreshLiveWidget(id: string): Promise<void> {
+  put(id, { note: "" });
+  await runLiveWidget(id);
+  const helper = store.get(id)?.state.helper;
+  if (!helper || helper.running) return;
+  try {
+    put(id, { state: await api.updateWidgetResearch(id), note: "" });
+  } catch (err) {
+    put(id, { note: why(err) });
+  }
 }
 
 /** Store the owner's values; resolves to the new state, or null with the error on the card. */

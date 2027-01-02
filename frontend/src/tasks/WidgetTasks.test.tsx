@@ -66,7 +66,7 @@ describe("the Tasks page's Widgets view", () => {
       ["Health", 1],
     ]);
     expect(runsWords(DATA.widgets[0] as StandingWidget)).toBe("Runs weekdays at 7:00 AM");
-    expect(runsWords(DATA.widgets[2] as StandingWidget)).toMatch(/only on Update now/);
+    expect(runsWords(DATA.widgets[2] as StandingWidget)).toMatch(/researches when you refresh/);
   });
 
   it("shows N of 8 and opens a widget's chat on a tap", () => {
