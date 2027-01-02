@@ -165,7 +165,7 @@ params:
         "fields": [{"key": "headline", "type": "string", "max": 100}, {"key": "stance", "type":
         "enum", "values": ["up", "down", "mixed"]}] (string, text, number, integer, boolean or
         enum; 12 at most; a string is a label of up to 300 characters, a text a write-up of up
-        to 4,000, two at most), "rows": 1 to 25, "max_age_h": 1 to 72, "mode": "agent" or "fixed"}.
+        to 4,000, two at most, rows times their max 24,000 at most), "rows": 1 to 25, "max_age_h": 1 to 72, "mode": "agent" or "fixed"}.
         Saving again without research keeps it. Asked like a new source. Chats with internet
         only; the brief and queries name no site. A health, finance or location widget's is
         always "fixed" (the default there): the box runs only its 1 to 3 queries, word for

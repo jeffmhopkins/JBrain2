@@ -190,9 +190,9 @@ It runs on the widget's schedule (§2).
 - **`fields`** is a flat list of up to 12 fields. Each is a `string` (`max` 300 or less), a
   `number`, an `integer`, a `boolean`, or an `enum` of up to 12 values. **`rows`** is 1 to 10.
   *As built since 2027-01-02:* a `text` field is a write-up of up to 4,000 characters (default
-  2,000, two at most a block), cleaned like a string and never push-safe; `rows` is 1 to 25; a
-  block with a text field fills with 12,000 output tokens instead of 4,000, and the snapshot's own
-  cap drops rows from the end past its column (owner: "a 300 character widget helper is almost
+  2,000, two at most a block, rows times their `max` at most 24,000), cleaned like a string line
+  by line so its paragraphs survive, and never push-safe; `rows` is 1 to 25; a block with a text
+  field fills with 12,000 output tokens instead of 4,000 (owner: "a 300 character widget helper is almost
   useless").
 
 ### 3.2 Two ways to gather

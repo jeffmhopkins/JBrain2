@@ -1755,7 +1755,8 @@ async def fetch_sources(
                 " a feed, so pick a narrower address.",
                 frozenset({source.name}),
             )
-        picture = None if _textual(got.content_type) else image_type(got.body)
+        # Sniffed first: a server may send a picture as text/plain, or with no type at all.
+        picture = image_type(got.body)
         if picture is None and not _textual(got.content_type):
             raise SourceFailed(
                 f"source {source.name} answered {got.content_type!r}; a widget reads JSON, text"

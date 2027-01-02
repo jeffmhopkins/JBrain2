@@ -72,8 +72,8 @@ def is_researching(widget_id: str) -> bool:
 
 
 FILL_MAX_TOKENS: Final = 4_000
-# Write-ups are long: two fields of up to 4,000 characters on each of many rows. The snapshot's
-# own cap (`widgetresearch.fits`) drops rows from the end past what its column holds.
+# Write-ups are long: up to `widgetresearch.TEXT_BUDGET` characters of them a fill (about 6,000
+# tokens), with room for the JSON, the short fields and the note around them.
 FILL_TEXT_MAX_TOKENS: Final = 12_000
 
 _FRAME = load_prompt(Path(__file__).parent / "prompts" / "widget_research_frame.prompt")

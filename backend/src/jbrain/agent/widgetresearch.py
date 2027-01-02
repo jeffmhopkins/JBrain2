@@ -43,6 +43,10 @@ DEFAULT_STRING_MAX: Final = 120
 TEXT_MAX: Final = 4_000
 DEFAULT_TEXT_MAX: Final = 2_000
 MAX_TEXT_FIELDS: Final = 2
+# Every write-up of a fill together, rows times their `max`: what one fill call can write as JSON
+# within its output budget (widgethelper.FILL_TEXT_MAX_TOKENS), so a block past it is refused at
+# the save rather than cut mid-JSON on every run.
+TEXT_BUDGET: Final = 24_000
 MAX_ENUM: Final = 12
 ENUM_CHARS: Final = 40
 NOTE_CHARS: Final = 300
@@ -213,6 +217,12 @@ def parse(raw: object, *, domain: str) -> Research:
     rows = raw.get("rows", 5)
     if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= MAX_ROWS:
         raise ResearchError(f"research rows is 1 to {MAX_ROWS}.")
+    written = rows * sum(f.max for f in fields if f.type == "text")
+    if written > TEXT_BUDGET:
+        raise ResearchError(
+            f"research's write-ups come to {written:,} characters (rows times each text field's"
+            f" max); keep it to {TEXT_BUDGET:,}, with fewer rows or a smaller max."
+        )
     age = raw.get("max_age_h", DEFAULT_AGE_H)
     if isinstance(age, bool) or not isinstance(age, int) or not 1 <= age <= MAX_AGE_H:
         raise ResearchError(f"research max_age_h is 1 to {MAX_AGE_H} hours.")
@@ -318,6 +328,17 @@ def _sitey(word: str) -> bool:
 _PARTS: Final = re.compile(r"[:=,;()\[\]<>\"'*!?]+")
 
 
+def clean_text(text: object, limit: int) -> str:
+    """A write-up as the card may draw it: `clean` line by line, so its paragraphs survive; the
+    cut counts the line breaks it keeps."""
+    lines = [clean(line, limit) for line in str(text).replace("\r\n", "\n").split("\n")]
+    cut = "\n".join(line for line in lines if line)[:limit]
+    # Checked again after the cut, as `clean` does: a word cut short could read as a site.
+    return "\n".join(
+        " ".join(w for w in line.split() if not _sitey(w)) for line in cut.split("\n")
+    ).strip()
+
+
 def clean(text: object, limit: int) -> str:
     """A model's string as the card may draw it: NFKC (full-width letters and dots folded), with
     control and format (bidi, zero-width) characters gone, and every word that names a site, a
@@ -338,7 +359,7 @@ def _value(f: Field, raw: object, row: int) -> object:
     if f.type in ("string", "text"):
         if not isinstance(raw, str):
             raise FillError(f"row {row}'s {f.key} is a string or null.")
-        return clean(raw, f.max) or None
+        return (clean_text if f.type == "text" else clean)(raw, f.max) or None
     if f.type == "boolean":
         if not isinstance(raw, bool):
             raise FillError(f"row {row}'s {f.key} is true, false or null.")

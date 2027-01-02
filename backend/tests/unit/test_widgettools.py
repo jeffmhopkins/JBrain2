@@ -2807,7 +2807,7 @@ async def test_desk_puts_nothing_it_shouldnt(
 async def test_a_webcam_still_is_a_source_its_code_gets_as_bytes(body: bytes, kind: str) -> None:
     # A webcam's newest still on every run, with no helper and no staged file (owner, 2027-01-02).
     fetcher = FakeFetcher({FEED: body})
-    fetcher.content_type = "image/jpeg"  # a server's header is often wrong about which picture
+    fetcher.content_type = "text/plain"  # a server's header is often wrong about a picture
     got = await fetch_sources(fetcher, _widget(), NOW)
     assert got[0].body == body and got[0].meta["content_type"] == kind
     assert widgets.image_type(b"<html>") is None
