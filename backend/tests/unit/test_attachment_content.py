@@ -293,7 +293,7 @@ async def test_pdf_yields_its_text_and_pictures_only_of_pages_without_any() -> N
     # is a copy the replay never shows again (a follow-up re-read a whole book for ten).
     assert len(images) == 1
     assert all(im.media_type == "image/png" for im in images)
-    assert "page 2 has no text of its own and is shown as a picture below" in text
+    assert "page 2 has no text of its own and is shown as a picture below (ocr reads it)" in text
     # …and each page's text layer, labeled with filename + page number (the first page
     # also with the id, for a tool that reads the file itself).
     assert f"[report.pdf, page 1, id {aid}]:" in text and "page one text" in text
@@ -458,10 +458,12 @@ async def test_pictured_pages_are_named_as_shown_and_the_rest_for_ocr() -> None:
     images, text = await _build(repo, blobs, [aid], sees=True)
     assert len(images) == MAX_PDF_PAGES
     assert f"pages 1-{MAX_PDF_PAGES} have no text of their own and are shown as pictures" in text
-    assert "ocr" not in text
-    # Pages past the pictures, or past the image cap, are left to ocr.
+    # The note outlives the pictures (a follow-up replays it, not them), so it names ocr too.
+    assert "shown as pictures below (ocr reads them)" in text
+    # Textless pages not pictured (past the image cap, or read by read_pdf) are ocr's alone.
     assert textless_note("s.pdf", [2, 3, 12], [2, 3]) == (
-        "[s.pdf]: pages 2-3 have no text of their own and are shown as pictures below; page 12"
+        "[s.pdf]: pages 2-3 have no text of their own and are shown as pictures below (ocr reads"
+        " them); page 12"
         " has no text of its own (a scan or a picture); ocr reads it."
     )
 

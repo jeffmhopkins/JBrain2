@@ -123,10 +123,12 @@ def textless_note(filename: str, pages: Sequence[int], pictured: Sequence[int] =
     parts: list[str] = []
     if pictured:
         parts.append(
-            f"page {page_ranges(pictured)} has no text of its own and is shown as a picture below"
+            # The note is replayed and the picture is not, so a follow-up still needs ocr.
+            f"page {page_ranges(pictured)} has no text of its own and is shown as a picture"
+            " below (ocr reads it)"
             if len(pictured) == 1
             else f"pages {page_ranges(pictured)} have no text of their own and are shown as"
-            " pictures below"
+            " pictures below (ocr reads them)"
         )
     if unread:
         parts.append(
@@ -254,7 +256,7 @@ async def _pdf_rest(
     *,
     can_read_pdf: bool,
 ) -> tuple[list[str], int]:
-    """The text after the pictured pages, as far as `budget` goes, read in the isolated
+    """The text after the first MAX_PDF_PAGES pages, as far as `budget` goes, read in the isolated
     worker (`pdfpages.text_isolated`: an uploaded or fetched PDF is untrusted, and a thread
     reading it could be held for minutes), then the notes that say what is and is not read.
     Returns the blocks to append and the budget they took."""
@@ -269,7 +271,7 @@ async def _pdf_rest(
                 blobs.path_for(info.sha256), drawn + 1, None, budget, at_least_one=False
             )
         except (PdfBusy, PdfUnreadable):
-            _log.warning("attachment %s: the pages past the pictures could not be read", info.id)
+            _log.warning("attachment %s: the pages past the first could not be read", info.id)
             why = " (the rest could not be read just now)"
         else:
             blocks = [f"[{info.filename}, page {n}]:\n{t}" for n, t in read.pages]
@@ -387,8 +389,9 @@ async def carry_forward_content(
     attachments): re-fetch each persisted blob and wrap it as an LlmImage plus a note flagging
     it as a prior image now back in view — so a vision-capable follow-up ("re-evaluate the
     picture") sees it directly instead of paying an analyze_image round-trip. Capped at
-    `image_budget`; a blob that outlived its row is skipped. The bytes ride the CURRENT
-    (volatile) user message, so history's cache prefix is untouched — only this turn re-pays.
+    `image_budget`; a blob that outlived its row is skipped. The bytes ride a trailing
+    message of the CURRENT turn (api.agent), so history's cache prefix is untouched — only
+    this turn re-pays.
 
     FALLBACK path only (the anchored form above is preferred): used when an earlier turn's
     text can't be matched against the client-supplied history, so there is no stable anchor
@@ -501,7 +504,7 @@ def shelf_history_suffix(infos: Sequence[AttachmentInfo]) -> str:
 class AttachmentContent:
     """One turn's converted attachments, with the direct image attachments kept
     separable from PDF-page renders so the caller can anchor the images at their
-    cache-stable position while the page images stay on the volatile final message."""
+    cache-stable position while the page images ride a trailing message of their own."""
 
     direct_images: list[LlmImage]  # aligned one-to-one with image_infos
     other_images: list[LlmImage]  # PDF page renders

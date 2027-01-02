@@ -1755,7 +1755,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   contract), followed by the anchor message with the bytes, with the volatile remainder
   (PDF/text blocks, hints, a pointer at the question) on the final message — so even the
   FIRST follow-up reuses the image from cache instead of re-encoding it. PDF-page renders
-  are not anchored and stay on the volatile final message. A short video jerv's model can
+  are not anchored and ride a trailing message after everything the turn records. A short video jerv's model can
   watch (within the 64k-token inline budget, `../plans/NATIVE_VIDEO_PLAN.md` §5) is anchored
   the same way, earlier clips under their own `inline_video.carry_video_budget` (a quarter of
   the context) cut in chunks like the images, its transcoded clip and note re-read from the attachment row so they are

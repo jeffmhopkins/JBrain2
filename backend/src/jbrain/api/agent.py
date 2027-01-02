@@ -2241,7 +2241,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # history entry will spell it → the anchor message with the bytes → volatile
     # blocks → final message], so the follow-up's rendered prefix is byte-identical
     # through the image and nothing re-encodes. PDF-page renders are NOT anchored
-    # (the carry window is images-only) — they stay on the volatile final message.
+    # (the carry window is images-only) — they ride the trailing pictures message.
     live_anchor: tuple[str, str, tuple[LlmImage, ...], tuple[LlmVideo, ...]] | None = None
     # A framed turn (proposal/deferred outcome) rewrites the model-facing message with a
     # data-framing preamble the client never echoes back — no stable pre-text exists, so

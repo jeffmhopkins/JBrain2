@@ -7618,6 +7618,7 @@ def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
     chat_attachments: FakeChatAttachments,
     chat_blobs: FakeChatBlobs,
 ) -> None:
@@ -7627,11 +7628,19 @@ def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
     import pymupdf
 
     from jbrain.agent.attachment_content import PICTURES_NOTE
+    from jbrain.llm.openai_compat import OpenAiCompatClient
 
     login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
-    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["local"])
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("A fine book.", (), "end_turn", LlmUsage(20, 3)),
+            LlmTurn("Chapter one.", (), "end_turn", LlmUsage(30, 3)),
+        ]
+    )
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake}, {"agent.turn": ("local", FLASH_ID)}, pinned=frozenset({"agent.turn"})
+    )
     doc = pymupdf.open()
     doc.new_page()  # a cover with no text of its own: pictured
     doc.new_page().insert_text((72, 72), "chapter one")
@@ -7640,12 +7649,31 @@ def test_pdf_page_pictures_ride_last_so_the_replay_keeps_the_text(
     chat_attachments.add(info)
     resp = client.post(
         "/api/chat",
-        json={"session_id": "sess-1", "message": "read my book", "attachment_ids": ["p1"]},
+        json={"session_id": "sess-j", "message": "read my book", "attachment_ids": ["p1"]},
     )
     assert resp.status_code == 200
     messages = fake.stream_calls[0]["messages"]
-    last = messages[-1]
+    *_, owner, last = messages
     assert last.text == PICTURES_NOTE and len(last.images) == 1
-    owner = next(m for m in messages if getattr(m, "text", "").startswith("read my book"))
-    assert "chapter one" in owner.text and not owner.images
-    assert messages.index(owner) < len(messages) - 1
+    assert owner.text.startswith("read my book") and "chapter one" in owner.text
+    assert not owner.images
+    # The follow-up, from what the turn stored, renders the same prompt through the book.
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "what is in it?"})
+    adapter = OpenAiCompatClient("http://gateway/v1", "", provider="local")
+
+    def rendered(call: dict) -> list:
+        return adapter._converse_payload(
+            model=call["model"],
+            system=call["system"],
+            messages=call["messages"],
+            tools=call["tools"],
+            max_tokens=call["max_tokens"],
+            reasoning_effort=call["reasoning_effort"],
+            replay_reasoning=call["replay_reasoning"],
+        )["messages"]
+
+    first, follow_up = rendered(fake.stream_calls[0]), rendered(fake.stream_calls[1])
+    kept = len(first) - 1  # all but the pictures
+    assert follow_up[:kept] == first[:kept]
+    assert "chapter one" in str(follow_up[kept - 1])
