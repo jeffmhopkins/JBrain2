@@ -181,7 +181,7 @@ function mountTouch(win: Window, target: HTMLElement, tell: (e: ViewerEvent) => 
       if (c === null) return;
       // noVNC turns one wheel event into at most one notch, so a flick is sent as several.
       let left = dy;
-      while (Math.abs(left) > 0.5) {
+      while (left !== 0) {
         const step = Math.sign(left) * Math.min(WHEEL_STEP, Math.abs(left));
         left -= step;
         c.dispatchEvent(

@@ -304,6 +304,30 @@ describe("startViewer", () => {
       [50, 1],
       [20, 1],
     ]);
+    // A slow scroll's sub-pixel steps still reach noVNC, which sums them into a notch.
+    fire(
+      "touchstart",
+      touch("touchstart", [
+        [100, 100],
+        [140, 100],
+      ]),
+    );
+    fire(
+      "touchmove",
+      touch("touchmove", [
+        [100, 80],
+        [140, 80],
+      ]),
+    );
+    fire(
+      "touchmove",
+      touch("touchmove", [
+        [100, 79.8],
+        [140, 79.8],
+      ]),
+    );
+    expect(wheels.at(-1)?.[0]).toBeCloseTo(0.4);
+    fire("touchend", touch("touchend", []));
     post({ control: false });
     expect(ups).toEqual([false]);
     expect(rfb?.viewOnly).toBe(true);
