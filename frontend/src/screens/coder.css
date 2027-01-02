@@ -706,12 +706,72 @@
   font-size: var(--fs-micro);
   border-bottom: 1px solid var(--border);
 }
+.coder-desktop-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
 .coder-desktop-frame {
   flex: 1;
   min-height: 0;
   width: 100%;
   border: 0;
   background: var(--bg);
+}
+/* Over the desktop's corner: what one finger does, and the way back to the whole screen. */
+.coder-desktop-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  overflow: hidden;
+}
+.coder-desktop-chip button {
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  padding: 6px 12px;
+  min-height: 32px;
+}
+.coder-desktop-chip button + button {
+  color: var(--text);
+  border-left: 1px solid var(--border);
+}
+.coder-desktop-strip {
+  flex: none;
+  position: relative;
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+.coder-desktop-strip .coder-btn {
+  flex: 1;
+  min-height: 40px;
+}
+.coder-desktop-strip .coder-btn[aria-pressed="true"] {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+/* Focusable, so the phone's keyboard opens for it, but never seen: what it types shows on
+   the desktop. */
+.coder-desktop-keys {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  resize: none;
 }
 /* A stopped session has no composer to hold the plan pill, so it stands on a row of its own. */
 .coder-modebar {
