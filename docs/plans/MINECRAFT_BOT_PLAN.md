@@ -1570,6 +1570,11 @@ sleep in a bed at all.
     to its new home's spot each ended in an error, a block read in a chunk the game had
     not loaded yet, and the run stopped. A task now waits out such reads for up to 40
     loops in a row (10 seconds) while the area round the bot loads.
+    Trial 73 (seed 1657564653) came into the world at y 64, the guess for a spawn whose
+    column isn't read yet, and that was the air of a dripstone cave 30 under a
+    mountain. Dark all day, its mobs killed it four times before it ever saw the sky. A
+    new body 8 or more under its column's top is now set on the ground above, as the
+    game sets a player.
   - Not built yet: the switch and timer kept on the world's slot record (so a restart
     keeps them and the routine resumes) and a Bot card in the PWA to set them; a first-day bootstrap (wood,
     tools, bed and chest from nothing); picking up its own drops after a death; and the
