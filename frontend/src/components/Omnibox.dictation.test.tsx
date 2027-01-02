@@ -313,13 +313,22 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onConversation).toHaveBeenCalledWith("hello", []);
   });
 
-  it("puts the keyboard away on a tapped Send", () => {
+  it("puts the phone's keyboard away on a tapped Send, and leaves a mouse's box focused", () => {
+    const coarse = vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) => ({ matches: q === "(pointer: coarse)" }) as MediaQueryList,
+    );
     render(box());
     const input = composer();
     input.focus();
     fireEvent.change(input, { target: { value: "hello" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(document.activeElement).not.toBe(input);
+    coarse.mockImplementation(() => ({ matches: false }) as MediaQueryList);
+    input.focus();
+    fireEvent.change(input, { target: { value: "again" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(input);
+    coarse.mockRestore();
   });
 
   it("shows the mic from a held Stop while jerv answers, and a tap still stops", () => {

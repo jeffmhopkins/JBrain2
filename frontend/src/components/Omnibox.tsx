@@ -69,9 +69,11 @@ const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP_PX = 10;
 // How long Stop stays inert after the box empties under the owner's finger.
 const STOP_SETTLE_MS = 1000;
+/** How long a keyboard's word may sit unchanged before it no longer counts as being typed. A
+ *  word paused over longer than this while dictating can take a phrase beside it, the price of
+ *  never losing a whole dictation to a composition the keyboard left open. */
+export const COMPOSE_STALE_MS = 3000;
 // Whether a hold on Send has put the mic beside it, kept per device so it stays put.
-/** How long a keyboard's word may sit unchanged before it no longer counts as being typed. */
-export const COMPOSE_STALE_MS = 1500;
 const MIC_SHOWN_KEY = "jbrain.omniboxMicShown";
 
 function readMicShown(): boolean {
@@ -599,9 +601,9 @@ export function Omnibox({
     };
   }, []);
   function tapSend() {
-    // The message is away, so the keyboard goes with it (owner, 2027-01-02); a tap in the box
-    // brings it back for the next one.
-    inputRef.current?.blur();
+    // The message is away, so the phone's keyboard goes with it (owner, 2027-01-02); a tap in
+    // the box brings it back for the next one. A mouse keeps the box focused to type on.
+    if (window.matchMedia?.("(pointer: coarse)").matches) inputRef.current?.blur();
     if (dictation.state === "off" && dictation.writing === 0) {
       send();
       return;
