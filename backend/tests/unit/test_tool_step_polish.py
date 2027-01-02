@@ -339,6 +339,7 @@ _AUTHORS_BRIEF = {
     "moltbook_vote",
     "nearby_now",
     "ocr",
+    "read_pdf",
     "prefs_read",
     "prefs_write",
     "propose_correction",

@@ -1084,6 +1084,33 @@ async def test_run_stream_emits_usage_when_a_context_window_is_given() -> None:
     ]
 
 
+async def test_a_tool_sees_the_window_and_the_fill_of_the_step_before_it() -> None:
+    # read_pdf sizes a read to the room left: it needs the window, the chat's fill to start
+    # from, and each finished step's prompt and output.
+    seen: list[tuple[int | None, int]] = []
+
+    async def peek(args: dict, ctx: ToolContext) -> str:
+        seen.append((ctx.context.window, ctx.context.used))
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "peek", {}),), "tool_use", LlmUsage(1000, 50)),
+        LlmTurn("", (ToolCall("c2", "peek", {}),), "tool_use", LlmUsage(1800, 20)),
+        LlmTurn("done", (), "end_turn", LlmUsage(2000, 5)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("peek", peek)))
+    async for _ in loop.run_stream(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="read it")],
+        context_window=32768,
+        context_seed=700,
+    ):
+        pass
+    assert seen == [(32768, 1050), (32768, 1820)]
+
+
 async def test_a_new_chats_first_step_shows_its_prompt_before_it_streams() -> None:
     # A new chat has no earlier fill to start the meter from, and a base of 0 read as
     # "780 of 1M" for the whole first step of a 51k prompt. The step now opens on the

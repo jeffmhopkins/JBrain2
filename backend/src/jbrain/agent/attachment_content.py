@@ -30,6 +30,13 @@ from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.db.session import SessionContext
 from jbrain.ingest.imageprep import upright_for_model
 from jbrain.llm import LlmImage
+from jbrain.pdfpages import (
+    PdfBusy,
+    PdfUnreadable,
+    cut_page_text,
+    text_cost,
+    text_isolated,
+)
 from jbrain.storage import BlobStore
 
 _log = logging.getLogger(__name__)
@@ -42,21 +49,20 @@ MAX_ATTACHMENTS_PER_TURN = 10
 # million [context] we should be able to actually load all of this book", after a 340-page
 # book reached jerv as its first ten pages and jerv spent minutes OCRing the rest).
 MAX_PDF_PAGES = 10
-# The most pages one PDF's text is read from in a turn: a file of endless empty pages must not
-# hold the turn in a loop that the character budget never stops.
-MAX_PDF_TEXT_PAGES = 3_000
-# Prose runs nearer 4 characters a token; 3.5 is on the high side, so a book sized with it is
-# never put into a window it overflows, whatever model's tokenizer reads it.
+# Prose runs nearer 4 characters a token; 3.5 is on the high side for English, and text past
+# ASCII is costed higher again (`pdfpages.text_cost`), so a book sized with it is not put into
+# a window it overflows.
 PDF_CHARS_PER_TOKEN = 3.5
 # A PDF's text may take at most this share of the turn's window: the chat, the tool results
 # and the answer need the rest.
 PDF_TEXT_SHARE = 0.5
 # Kept clear at the top of the window, as a replay keeps `chat_replay.FULL_HEADROOM_TOKENS`.
 PDF_HEADROOM_TOKENS = 32_768
-# One read's text, whatever the window. A turn's own messages are replayed on the next turn
-# only while its record stays under `chat_replay.MAX_WIRE_CHARS` (2M); a book past this would
-# push it over, and the follow-up would lose the book it was asked about.
-MAX_PDF_TEXT_CHARS = 1_200_000
+# The PDF text a turn's message carries, and (separately) what `read_pdf` may return in one
+# turn, in `text_cost` units. A turn's own messages and results are replayed on the next turn
+# only while its record stays under `chat_replay.MAX_WIRE_CHARS` (2M); the two together, with
+# their JSON escapes, stay under it, so the follow-up keeps the book it was asked about.
+MAX_PDF_TEXT_CHARS = 800_000
 # The overall image cap for one turn (images from images + PDF pages combined), so a
 # handful of multi-page PDFs can't exceed what the vision model should receive.
 MAX_IMAGES_PER_TURN = 20
@@ -74,8 +80,10 @@ MAX_PDF_PAGE_PIXELS = 4_000_000
 class _Converted:
     images: list[LlmImage]
     text_blocks: list[str]
-    # The PDF text this took from the turn's `pdf_text_chars`.
-    text_chars: int = 0
+    # A PDF's page count and the pages drawn here with no text of their own; None otherwise.
+    pdf_pages: int | None = None
+    textless: tuple[int, ...] = ()
+    text_cost: int = 0
 
 
 def pdf_text_budget(context_window: int | None, context_used: int | None) -> int:
@@ -185,30 +193,22 @@ def _media_block(info: AttachmentInfo, *, kind: str, transcribe_enabled: bool) -
     return _Converted(images=[], text_blocks=[note])
 
 
-def _pdf_block(
-    info: AttachmentInfo, data: bytes, image_budget: int, text_chars: int = 0
-) -> _Converted:
+def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Converted:
     """The first MAX_PDF_PAGES pages (within the remaining image budget) as PNG images for
-    vision, and the PDF's own text: always for those pages, then page after page while the
-    total stays within `text_chars`. What is left unread is named with the way to read on
-    (`read_pdf`), so the model never takes the part it was given for the whole. Synchronous
-    PyMuPDF work — the caller runs it via asyncio.to_thread."""
+    vision, with their text. The pages after them are read in an isolated worker
+    (`_pdf_rest`). Synchronous PyMuPDF work — the caller runs it via asyncio.to_thread."""
     images: list[LlmImage] = []
     text_blocks: list[str] = []
     textless: list[int] = []
-    used = 0
-    read_to = 0
+    cost = 0
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         total = doc.page_count
-        for number in range(1, min(total, MAX_PDF_TEXT_PAGES) + 1):
+        for number in range(1, min(total, MAX_PDF_PAGES) + 1):
             page = doc.load_page(number - 1)
-            page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
-            if number > MAX_PDF_PAGES and used + len(page_text) > text_chars:
-                break
-            if number <= MAX_PDF_PAGES and len(images) < image_budget:
+            if len(images) < image_budget:
                 png = page.get_pixmap(matrix=_page_matrix(page)).tobytes("png")
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
-            read_to = number
+            page_text = cut_page_text(page.get_text("text").strip())  # type: ignore[no-untyped-call]
             if not page_text:
                 textless.append(number)
                 continue
@@ -216,23 +216,50 @@ def _pdf_block(
             # cover still names it.
             label = f"{info.filename}, page {number}" + ("" if text_blocks else f", id {info.id}")
             text_blocks.append(f"[{label}]:\n{page_text}")
-            used += len(page_text)
+            cost += text_cost(page_text)
+    return _Converted(images, text_blocks, total, tuple(textless), cost)
+
+
+async def _pdf_rest(
+    blobs: BlobStore, info: AttachmentInfo, converted: _Converted, budget: int
+) -> tuple[list[str], int]:
+    """The text after the pictured pages, as far as `budget` goes, read in the isolated
+    worker (`pdfpages.text_isolated`: an uploaded or fetched PDF is untrusted, and a thread
+    reading it could be held for minutes), then the notes that say what is and is not read.
+    Returns the blocks to append and the budget they took."""
+    total = converted.pdf_pages or 0
     drawn = min(total, MAX_PDF_PAGES)
+    blocks: list[str] = []
+    textless = list(converted.textless)
+    read_to, spent, why = drawn, 0, ""
+    if total > drawn and budget > 0:
+        try:
+            read = await text_isolated(
+                blobs.path_for(info.sha256), drawn + 1, None, budget, at_least_one=False
+            )
+        except (PdfBusy, PdfUnreadable):
+            _log.warning("attachment %s: the pages past the pictures could not be read", info.id)
+            why = " (the rest could not be read just now)"
+        else:
+            blocks = [f"[{info.filename}, page {n}]:\n{t}" for n, t in read.pages]
+            textless.extend(read.textless)
+            read_to = read.last
+            spent = sum(text_cost(t) for _n, t in read.pages)
     if read_to < total:
-        text_blocks.append(
-            f"[{info.filename}, id {info.id}]: the text above is pages 1-{read_to} of {total}."
-            f" Pages {read_to + 1}-{total} are NOT read yet: call read_pdf with"
+        blocks.append(
+            f"[{info.filename}, id {info.id}]: the text above is pages 1-{read_to} of {total}"
+            f"{why}. Pages {read_to + 1}-{total} are NOT read yet: call read_pdf with"
             f" source_attachment_id={info.id} and first_page={read_to + 1} to read on, and"
             " don't answer about those pages before you have."
         )
     elif total > drawn:
-        text_blocks.append(
+        blocks.append(
             f"[{info.filename}]: the text of all {total} pages is above; pages 1-{drawn} are"
             " also shown as pictures."
         )
     if textless:
-        text_blocks.append(textless_note(info.filename, textless))
-    return _Converted(images=images, text_blocks=text_blocks, text_chars=used)
+        blocks.append(textless_note(info.filename, textless))
+    return blocks, spent
 
 
 def _page_matrix(page: pymupdf.Page) -> pymupdf.Matrix:
@@ -260,7 +287,6 @@ def _convert_one(
     can_see_images: bool,
     video_enabled: bool = False,
     watch_video: bool = False,
-    pdf_text_chars: int = 0,
 ) -> _Converted:
     """Route one attachment to its conversion by media type. CPU-bound for PDFs, so
     the caller invokes this off the event loop (asyncio.to_thread)."""
@@ -271,7 +297,7 @@ def _convert_one(
             else _Converted([], [])
         )
     if info.media_type == "application/pdf":
-        return _pdf_block(info, data, image_budget, pdf_text_chars)
+        return _pdf_block(info, data, image_budget)
     if info.media_type.startswith("audio/"):
         # Binary audio has no inline reading — decoding it as text would be garbage;
         # surface its id (and whether it's actionable) instead.
@@ -539,7 +565,6 @@ async def build_attachment_content(
                 budget,
                 transcribe_enabled=transcribe_enabled,
                 can_see_images=can_see_images,
-                pdf_text_chars=pdf_text_chars,
             )
         except Exception:
             # A corrupt/encrypted/otherwise-unreadable file must not abort the turn or
@@ -550,7 +575,6 @@ async def build_attachment_content(
             _log.warning("attachment %s could not be read; skipping", info.id, exc_info=True)
             text_blocks.append(f"[{info.filename}]: could not be read.")
             continue
-        pdf_text_chars = max(0, pdf_text_chars - converted.text_chars)
         kept = converted.images[: MAX_IMAGES_PER_TURN - included]
         if info.media_type.startswith("image/"):
             direct_images.extend(kept)
@@ -560,6 +584,12 @@ async def build_attachment_content(
         else:
             other_images.extend(kept)
         text_blocks.extend(converted.text_blocks)
+        if converted.pdf_pages is not None:
+            rest, spent = await _pdf_rest(
+                blobs, info, converted, max(0, pdf_text_chars - converted.text_cost)
+            )
+            text_blocks.extend(rest)
+            pdf_text_chars = max(0, pdf_text_chars - converted.text_cost - spent)
     extra_text = ("\n\n".join(text_blocks)).strip()
     return AttachmentContent(
         direct_images, other_images, extra_text, image_infos, video_infos, media_infos

@@ -1,12 +1,17 @@
 """jerv's `read_pdf`: an attached PDF's own text by page range, sized to the room left in the
 turn's context. In-memory attachment repo and blob store; RLS is modeled by membership."""
 
+import dataclasses
+import tempfile
+from pathlib import Path
+
 import pymupdf
 
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.loop import ContextFill, ToolContext, ToolOutput
-from jbrain.agent.pdfreadtools import build_pdf_read_handlers, read_pages
+from jbrain.agent.pdfreadtools import build_pdf_read_handlers
 from jbrain.db.session import SessionContext
+from jbrain.pdfpages import pdf_text
 
 SESSION = "11111111-1111-1111-1111-111111111111"
 ATT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -34,6 +39,14 @@ def make_pdf(*page_texts: str | None) -> bytes:
 class FakeBlobs:
     def __init__(self) -> None:
         self.data: dict[str, bytes] = {}
+        self._dir = Path(tempfile.mkdtemp(prefix="blobs-"))
+
+    def put(self, sha: str, data: bytes) -> None:
+        self.data[sha] = data
+        (self._dir / sha).write_bytes(data)
+
+    def path_for(self, sha256: str) -> Path:
+        return self._dir / sha256
 
     async def get(self, sha256: str) -> bytes:
         try:
@@ -54,6 +67,7 @@ class FakeAttachments:
             size_bytes=10,
             sha256=sha,
             domain_code="general",
+            session_id=SESSION,
         )
 
     async def session_read_context(
@@ -67,8 +81,8 @@ class FakeAttachments:
 
 def _setup(pdf: bytes):  # type: ignore[no-untyped-def]
     blobs, atts = FakeBlobs(), FakeAttachments()
-    blobs.data["pdf"] = pdf
-    blobs.data["png"] = b"\x89PNG"
+    blobs.put("pdf", pdf)
+    blobs.put("png", b"\x89PNG")
     atts.add(ATT, "application/pdf", "pdf", "book.pdf")
     atts.add(PNG, "image/png", "png", "shot.png")
     return build_pdf_read_handlers(blobs, atts)["read_pdf"]  # type: ignore[arg-type]
@@ -151,9 +165,49 @@ async def test_a_corrupt_file_is_an_answer() -> None:
     assert "couldn't open that PDF" in str(await tool({"source_attachment_id": ATT}, _ctx()))
 
 
-def test_empty_pages_stop_at_the_page_ceiling(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    from jbrain.agent import pdfreadtools
+def test_empty_pages_stop_at_the_page_ceiling(monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from jbrain import pdfpages
 
-    monkeypatch.setattr(pdfreadtools, "MAX_PDF_TEXT_PAGES", 5)
-    read = read_pages(make_pdf(*[None] * 12), "blank.pdf", 1, None, 10)
-    assert read.last == 5 and read.textless == [1, 2, 3, 4, 5]
+    monkeypatch.setattr(pdfpages, "MAX_TEXT_PAGES", 5)
+    path = tmp_path / "blank.pdf"
+    path.write_bytes(make_pdf(*[None] * 12))
+    read = pdf_text(path, 1, None, 10, at_least_one=True)
+    assert read.last == 5 and read.textless == (1, 2, 3, 4, 5) and read.stopped == "pages"
+
+
+def test_a_huge_page_is_cut_and_non_ascii_costs_more(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from jbrain.pdfpages import MAX_PAGE_TEXT_CHARS, cut_page_text, text_cost
+
+    assert len(cut_page_text("x" * (MAX_PAGE_TEXT_CHARS * 3))) < MAX_PAGE_TEXT_CHARS + 100
+    assert text_cost("abc") == 3 and text_cost("a\u201cb") == 7
+
+
+async def test_a_file_from_another_chat_is_a_miss() -> None:
+    blobs, atts = FakeBlobs(), FakeAttachments()
+    blobs.put("pdf", make_pdf("theirs"))
+    atts.add(ATT, "application/pdf", "pdf", "other.pdf")
+    atts.rows[ATT] = dataclasses.replace(atts.rows[ATT], session_id="someone-else")
+    tool = build_pdf_read_handlers(blobs, atts)["read_pdf"]  # type: ignore[arg-type]
+    assert await tool({"source_attachment_id": ATT}, _ctx()) == (
+        "No attached PDF with that id is in this chat."
+    )
+
+
+async def test_a_round_of_reads_holds_what_it_took_against_the_turn() -> None:
+    tool = _setup(make_pdf(*["\n".join(["y" * 50] * 20) for _ in range(50)]))
+    ctx = _ctx(1_000_000, 0)
+    await tool({"source_attachment_id": ATT}, ctx)
+    assert ctx.context.pdf_chars > 50_000
+    assert ctx.context.used >= ctx.context.pdf_chars // 4
+
+
+async def test_the_turns_read_cap_is_shared_across_calls() -> None:
+    from jbrain.agent.attachment_content import MAX_PDF_TEXT_CHARS
+
+    tool = _setup(make_pdf("one", "two", "three"))
+    ctx = _ctx(1_000_000, 0)
+    ctx.context.pdf_chars = MAX_PDF_TEXT_CHARS
+    out = await tool({"source_attachment_id": ATT}, ctx)
+    # Spent: one page still comes, so the read moves on, and the note says why it stopped.
+    assert isinstance(out, ToolOutput) and out.result_brief == "page 1 of 3"
+    assert "the context's room ran out" in str(out)

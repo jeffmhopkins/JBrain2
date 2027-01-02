@@ -8,6 +8,8 @@ hold. No LLM, no database.
 
 import base64
 import dataclasses
+import tempfile
+from pathlib import Path
 
 import pymupdf
 
@@ -33,13 +35,19 @@ CTX = SessionContext(principal_id="p", principal_kind="owner")
 
 
 class FakeBlobs:
-    """A content-addressed store keyed by the sha256 the repo records."""
+    """A content-addressed store keyed by the sha256 the repo records, with each blob also on
+    disk for `path_for` (the isolated PDF text worker reads a path)."""
 
     def __init__(self) -> None:
         self.data: dict[str, bytes] = {}
+        self._dir = Path(tempfile.mkdtemp(prefix="blobs-"))
 
     def put(self, sha: str, data: bytes) -> None:
         self.data[sha] = data
+        (self._dir / sha).write_bytes(data)
+
+    def path_for(self, sha256: str) -> Path:
+        return self._dir / sha256
 
     async def get(self, sha256: str) -> bytes:
         try:
@@ -428,7 +436,8 @@ def test_pdf_text_budget_sizes_to_the_window() -> None:
 
 def test_one_pdf_read_stays_under_the_replay_record_ceiling() -> None:
     # A turn whose record passes MAX_WIRE_CHARS replays from its prose, losing the book.
-    assert MAX_PDF_TEXT_CHARS < MAX_WIRE_CHARS // 1.5
+    # The inline text and the turn's read_pdf results each stop at the cap; both fit, escapes too.
+    assert 2 * MAX_PDF_TEXT_CHARS <= MAX_WIRE_CHARS * 0.8
 
 
 def test_page_ranges_fold_runs() -> None:

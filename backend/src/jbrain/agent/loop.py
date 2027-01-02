@@ -555,10 +555,14 @@ class FigureGate:
 class ContextFill:
     """How full the turn's context is, for a tool that sizes what it returns to the room left
     (`read_pdf`): the model's window, and the prompt and output of the latest step, which the
-    loop updates as each step ends. No window is unknown, and such a tool keeps to a default."""
+    loop updates as each step ends; a tool adds what it returned at once, since a round's calls
+    run together. No window is unknown, and such a tool keeps to a default (the sub-agent `run`
+    path passes none)."""
 
     window: int | None = None
     used: int = 0
+    # The PDF text `read_pdf` returned this turn, held to its per-turn cap.
+    pdf_chars: int = 0
 
 
 @dataclass(frozen=True)
