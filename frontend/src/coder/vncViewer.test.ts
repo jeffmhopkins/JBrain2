@@ -268,6 +268,47 @@ describe("startViewer", () => {
     expect(target.style.transform).toBe("");
   });
 
+  it("lets go of a held button before going view-only, and scrolls holding it", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const { target, canvas } = drawnTarget();
+    const { sockets, post, fire } = env(`#${new URLSearchParams({ sid: SID, t: "tkt" })}`, target);
+    sockets[0]?.dispatchEvent(new Event("open"));
+    const rfb = FakeRfb.made[0];
+    const wheels: [number, number][] = [];
+    canvas.addEventListener("wheel", (e) => {
+      const w = e as WheelEvent;
+      wheels.push([w.deltaY, w.buttons]);
+    });
+    const ups: boolean[] = [];
+    canvas.addEventListener("mouseup", () => ups.push(rfb?.viewOnly ?? true));
+    post({ control: true });
+    post({ hold: true });
+    fire(
+      "touchstart",
+      touch("touchstart", [
+        [100, 100],
+        [140, 100],
+      ]),
+    );
+    fire(
+      "touchmove",
+      touch("touchmove", [
+        [100, 40],
+        [140, 40],
+      ]),
+    );
+    fire("touchcancel", touch("touchcancel", []));
+    // 120 px of scroll is three of noVNC's notches at most, each still holding the button.
+    expect(wheels).toEqual([
+      [50, 1],
+      [50, 1],
+      [20, 1],
+    ]);
+    post({ control: false });
+    expect(ups).toEqual([false]);
+    expect(rfb?.viewOnly).toBe(true);
+  });
+
   it("runs where the engine refuses the history edit", () => {
     const parent = { postMessage: vi.fn() };
     const urls: string[] = [];

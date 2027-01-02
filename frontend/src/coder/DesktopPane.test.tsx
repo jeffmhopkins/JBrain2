@@ -205,5 +205,25 @@ describe("DesktopPane", () => {
     post.mockClear();
     fireEvent.change(box, { target: { value: "y" } });
     expect(keys()).toEqual([0x79]);
+    post.mockClear();
+    fireEvent.change(box, { target: { value: "y😀" } });
+    fireEvent.change(box, { target: { value: "y😃" } });
+    fireEvent.change(box, { target: { value: "y" } });
+    expect(keys()).toEqual([0x0101f600, 0xff08, 0x0101f603, 0xff08]);
+  });
+
+  it("starts the keyboard box afresh after control comes back", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    render(<DesktopPane sid={SID} onNotRunning={vi.fn()} startInControl />);
+    await waitFor(frameOf);
+    const post = vi.spyOn(frameOf().contentWindow as Window, "postMessage");
+    fromFrame({ kind: "connected" });
+    fireEvent.change(screen.getByLabelText("Type on the desktop"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Give back control" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+    post.mockClear();
+    fireEvent.change(screen.getByLabelText("Type on the desktop"), { target: { value: "d" } });
+    const keys = post.mock.calls.map((c) => (c[0] as { key?: number }).key).filter(Boolean);
+    expect(keys).toEqual([0x64]);
   });
 });

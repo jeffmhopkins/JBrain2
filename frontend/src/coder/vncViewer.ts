@@ -56,9 +56,14 @@ export function startViewer(env: ViewerEnv): void {
     const command = parseViewerCommand(e.data);
     if (command === null || rfb === null) return;
     if ("control" in command) {
+      // Giving back lets go of a held button first: noVNC sends nothing once view-only,
+      // and the sandbox would keep it down under the agent's own clicks.
+      if (!command.control) desk.setControl(false);
       rfb.viewOnly = !command.control;
-      desk.setControl(command.control);
-      if (command.control) rfb.focus();
+      if (command.control) {
+        desk.setControl(true);
+        rfb.focus();
+      }
     } else if ("mode" in command) desk.setMode(command.mode);
     else if ("click" in command) desk.click(command.click);
     else if ("hold" in command) desk.hold(command.hold);
@@ -69,6 +74,8 @@ export function startViewer(env: ViewerEnv): void {
 
 const MINIMAP_W = 96;
 const MINIMAP_MS = 300;
+// noVNC's notch (rfb.js WHEEL_STEP).
+const WHEEL_STEP = 50;
 const POINTER_SVG =
   '<svg width="18" height="26" viewBox="0 0 18 26"><path d="M1 1v21l5.5-5.2 3.6 8 3.2-1.4-3.5-7.8H17z" ' +
   'fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>';
@@ -169,18 +176,25 @@ function mountTouch(win: Window, target: HTMLElement, tell: (e: ViewerEvent) => 
         }),
       );
     },
-    wheel(x, y, dy) {
+    wheel(x, y, dy, buttons) {
       const c = canvasOf();
       if (c === null) return;
-      c.dispatchEvent(
-        new WheelEvent("wheel", {
-          ...client(c, x, y),
-          deltaY: dy,
-          deltaMode: 0,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+      // noVNC turns one wheel event into at most one notch, so a flick is sent as several.
+      let left = dy;
+      while (Math.abs(left) > 0.5) {
+        const step = Math.sign(left) * Math.min(WHEEL_STEP, Math.abs(left));
+        left -= step;
+        c.dispatchEvent(
+          new WheelEvent("wheel", {
+            ...client(c, x, y),
+            deltaY: step,
+            deltaMode: 0,
+            buttons,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
     },
     pointer(at) {
       pointer.hidden = at === null;
@@ -229,7 +243,7 @@ function mountTouch(win: Window, target: HTMLElement, tell: (e: ViewerEvent) => 
     }
     if (e.type === "touchstart") desk.down(active);
     else if (e.type === "touchmove") desk.move(active);
-    else desk.up(active);
+    else desk.up(active, e.type === "touchcancel");
   };
   const opts = { capture: true, passive: false };
   for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {

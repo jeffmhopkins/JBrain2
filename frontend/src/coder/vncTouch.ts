@@ -32,7 +32,8 @@ export interface DeskSurface {
   setView(zoom: number, tx: number, ty: number): void;
   /** x, y in desktop pixels; buttons is the DOM mask held after this event. */
   mouse(kind: MouseKind, x: number, y: number, buttons: number, button: number): void;
-  wheel(x: number, y: number, dy: number): void;
+  /** buttons: what is held, so a scroll under Hold · drag does not let go of it. */
+  wheel(x: number, y: number, dy: number, buttons: number): void;
   /** Where the drawn pointer sits on screen, or null to hide it. */
   pointer(at: { x: number; y: number } | null): void;
   zoomed(level: number): void;
@@ -97,6 +98,7 @@ export class TouchDesk {
   private py = 0;
   private placed = false;
   private held = 0;
+  private fb = "";
   private g: Gesture = { kind: "none" };
 
   constructor(private readonly s: DeskSurface) {}
@@ -151,9 +153,17 @@ export class TouchDesk {
     return { zoom: this.zoom, tx: this.tx, ty: this.ty };
   }
 
-  /** The pane changed size: noVNC refits, so the zoom starts over. */
+  /** The pane changed size (the strip came or went, a keyboard opened): keep the zoom and
+   * re-clamp it; only a desktop of a new size starts over at fit. */
   resized(): void {
-    this.fit();
+    const l = this.s.layout();
+    const fb = l === null ? "" : `${l.fbW}x${l.fbH}`;
+    if (fb !== this.fb) {
+      this.fb = fb;
+      this.fit();
+      return;
+    }
+    this.setZoom(this.zoom, this.tx, this.ty);
   }
 
   down(active: Pt[]): void {
@@ -224,7 +234,10 @@ export class TouchDesk {
         this.s.mouse("mousedown", this.px, this.py, this.held | LEFT, 0);
       }
     }
-    if (g.moved) {
+    if (g.moved && !this.control) {
+      // Only watching: there is no pointer to steer, so the finger moves the zoomed view.
+      this.setZoom(this.zoom, this.tx + p.x - g.last.x, this.ty + p.y - g.last.y);
+    } else if (g.moved) {
       if (this.mode === "tap") {
         if (this.control) {
           this.placeAt(p);
@@ -238,14 +251,16 @@ export class TouchDesk {
     g.lastT = t;
   }
 
-  up(active: Pt[]): void {
+  /** canceled: the system took the touches (a notification, a gesture): never a click. */
+  up(active: Pt[], canceled = false): void {
     const g = this.g;
     if (g.kind === "one") {
-      if (!active.some((q) => q.id === g.id)) this.endOne(true);
+      if (!active.some((q) => q.id === g.id)) this.endOne(!canceled);
+      if (active.length === 0) this.g = { kind: "none" };
       return;
     }
     if (g.kind === "two") {
-      if (g.as === "undecided" && this.s.now() - g.t0 < TAP_MS && this.control) {
+      if (!canceled && g.as === "undecided" && this.s.now() - g.t0 < TAP_MS && this.control) {
         // Two-finger tap: a right click, at the pointer or, in tap mode, between the fingers.
         if (this.mode === "tap") this.placeAt(g.c0);
         this.click("right");
@@ -289,7 +304,7 @@ export class TouchDesk {
     } else if (g.as === "scroll" && this.control) {
       this.ensurePointer();
       // Natural scrolling: the page follows the fingers, as on a laptop trackpad.
-      this.s.wheel(this.px, this.py, (g.lastC.y - c.y) * 2);
+      this.s.wheel(this.px, this.py, (g.lastC.y - c.y) * 2, this.held);
     }
     g.lastC = c;
   }
@@ -323,9 +338,11 @@ export class TouchDesk {
   private setZoom(z: number, tx: number, ty: number): void {
     const l = this.s.layout();
     const box = l ?? { boxW: 0, boxH: 0 };
-    this.zoom = z;
-    this.tx = clamp(tx, box.boxW - box.boxW * z, 0);
-    this.ty = clamp(ty, box.boxH - box.boxH * z, 0);
+    if (l !== null) this.fb = `${l.fbW}x${l.fbH}`;
+    // A level that reads 1.0 is fit: the tab hides its Fit chip, so the view must match.
+    this.zoom = Math.round(z * 10) / 10 <= 1 ? 1 : z;
+    this.tx = clamp(tx, box.boxW - box.boxW * this.zoom, 0);
+    this.ty = clamp(ty, box.boxH - box.boxH * this.zoom, 0);
     this.s.setView(this.zoom, this.tx, this.ty);
     this.s.zoomed(Math.round(this.zoom * 10) / 10);
     this.showPointer();

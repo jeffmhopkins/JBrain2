@@ -67,6 +67,7 @@ export function DesktopPane({
     setControl(false);
     setHeld(false);
     setZoom(1);
+    typed.current = "";
     setStatus({ kind: "connecting" });
     api.coderVncTicket(sid).then(
       (ticket) => {
@@ -94,6 +95,8 @@ export function DesktopPane({
     (next: boolean) => {
       setControl(next);
       setHeld(false);
+      // The strip and its box unmount with control, not always with a blur to clear this.
+      typed.current = "";
       send({ control: next });
     },
     [send],
@@ -151,11 +154,13 @@ export function DesktopPane({
   // A phone's keyboard composes words and corrects them, so its keys are not reliable here:
   // the box's text is, and the change since the last input is what gets typed.
   function onKeysInput(value: string) {
-    const before = typed.current;
+    // By character, not UTF-16 unit: one emoji is one backspace on the desktop.
+    const before = Array.from(typed.current);
+    const after = Array.from(value);
     let same = 0;
-    while (same < before.length && same < value.length && before[same] === value[same]) same++;
+    while (same < before.length && same < after.length && before[same] === after[same]) same++;
     for (let i = same; i < before.length; i++) send({ key: KEYSYM.backspace });
-    for (const ch of value.slice(same)) {
+    for (const ch of after.slice(same)) {
       const keysym = keysymOf(ch);
       if (keysym !== null) send({ key: keysym });
     }

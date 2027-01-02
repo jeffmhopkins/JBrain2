@@ -13,7 +13,8 @@ const LAYOUT: DeskLayout = {
   fbH: 800,
 };
 
-function rig(layout: DeskLayout | null = LAYOUT) {
+function rig(initial: DeskLayout | null = LAYOUT) {
+  let layout = initial;
   let t = 0;
   const timers: { at: number; fn: () => void; live: boolean }[] = [];
   const mouse: [string, number, number, number, number][] = [];
@@ -25,7 +26,7 @@ function rig(layout: DeskLayout | null = LAYOUT) {
     layout: () => layout,
     setView: (z, tx, ty) => views.push([z, tx, ty]),
     mouse: (k, x, y, b, btn) => mouse.push([k, Math.round(x), Math.round(y), b, btn]),
-    wheel: (_x, _y, dy) => wheels.push(dy),
+    wheel: (_x, _y, dy, buttons) => wheels.push(buttons ? -dy : dy),
     pointer: (at) => {
       pointer = at;
     },
@@ -51,6 +52,9 @@ function rig(layout: DeskLayout | null = LAYOUT) {
   };
   const p = (x: number, y: number, id = 1): Pt => ({ id, x, y });
   return {
+    setLayout: (l: DeskLayout) => {
+      layout = l;
+    },
     desk,
     mouse,
     wheels,
@@ -212,8 +216,67 @@ describe("TouchDesk, zoom", () => {
     r.desk.centerOn(300, 190);
     // Clamped: the desktop's corner meets the pane's.
     expect(r.views.at(-1)).toEqual([2, -320, -200]);
+    // The strip appearing shrinks the pane: the zoom stays, re-clamped to the new box.
+    r.setLayout({ ...LAYOUT, boxH: 160 });
+    r.desk.resized();
+    expect(r.views.at(-1)).toEqual([2, -320, -160]);
+    // A desktop of a new size starts over.
+    r.setLayout({ ...LAYOUT, fbW: 1920, fbH: 1080 });
     r.desk.resized();
     expect(r.views.at(-1)).toEqual([1, 0, 0]);
+  });
+
+  it("snaps a pinch that barely moved back to fit", () => {
+    const r = rig();
+    r.desk.down([r.p(100, 100, 1), r.p(200, 100, 2)]);
+    r.desk.move([r.p(93, 100, 1), r.p(207, 100, 2)]);
+    r.desk.move([r.p(98, 100, 1), r.p(202, 100, 2)]);
+    expect(r.views.at(-1)).toEqual([1, 0, 0]);
+    expect(r.levels.at(-1)).toBe(1);
+  });
+
+  it("pans the zoomed view under one finger while only watching", () => {
+    const r = rig();
+    r.desk.down([r.p(100, 100, 1), r.p(140, 100, 2)]);
+    r.desk.move([r.p(80, 100, 1), r.p(160, 100, 2)]);
+    r.desk.up([]);
+    r.desk.down([r.p(100, 100)]);
+    r.tick(20);
+    r.desk.move([r.p(130, 110)]);
+    r.desk.move([r.p(150, 120)]);
+    r.desk.up([]);
+    expect(r.views.at(-1)).toEqual([2, -70, -80]);
+    expect(r.mouse).toEqual([]);
+  });
+
+  it("keeps a held button down through a scroll", () => {
+    const r = rig();
+    r.desk.setControl(true);
+    r.desk.hold(true);
+    r.desk.down([r.p(100, 100, 1), r.p(140, 100, 2)]);
+    r.desk.move([r.p(100, 80, 1), r.p(140, 80, 2)]);
+    // The rig negates a wheel that carried buttons.
+    expect(r.wheels).toEqual([-40]);
+  });
+
+  it("never clicks for touches the system canceled", () => {
+    const r = rig();
+    r.desk.setControl(true);
+    r.desk.down([r.p(10, 10)]);
+    r.desk.up([], true);
+    r.desk.down([r.p(10, 10, 1), r.p(60, 10, 2)]);
+    r.desk.up([], true);
+    r.desk.setMode("tap");
+    r.desk.down([r.p(20, 30)]);
+    r.tick(30);
+    r.desk.move([r.p(40, 30)]);
+    r.desk.up([], true);
+    // Only the drag's own press and its let-go: no click of either button.
+    expect(r.kinds()).toEqual(["mousemove", "mousedown", "mousemove", "mouseup"]);
+    r.desk.down([r.p(20, 30)]);
+    r.tick(50);
+    r.desk.up([]);
+    expect(r.kinds().slice(-2)).toEqual(["mousedown", "mouseup"]);
   });
 });
 
