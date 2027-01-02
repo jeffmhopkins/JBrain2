@@ -542,9 +542,9 @@ test("shot at and hurt, it holes up where it got away to and heals there, never 
   assert.equal(st.shot_holes, 0);
   assert.notEqual(r.decide(hurt({ health: 15, shot_at: 1200 }), state()).verb, "hole_up");
   // A respawn forgets it, and a run winding down goes home.
-  const dead = state({ shot: true, shot_hole: true, shot_holes: 2 });
+  const dead = state({ shot: true, shot_hole: true, shot_holes: 2, shot_dark: true });
   r.learn(r.step("respawn"), { status: "done" }, dead);
-  assert.deepEqual([dead.shot, dead.shot_hole, dead.shot_holes], [false, false, 0]);
+  assert.deepEqual([dead.shot, dead.shot_hole, dead.shot_holes, dead.shot_dark], [false, false, 0, false]);
   assert.notEqual(r.decide(hurt(), state(), true).verb, "hole_up");
   // A shot by dusk or dark is the night's hole, where it stands; never a day's rest, and
   // never dug for at sunup.

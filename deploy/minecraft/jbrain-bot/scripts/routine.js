@@ -823,7 +823,7 @@ export const decide = (obs, st, windingDown = false) => {
     // (2027-01-02) waited for dark by its bed while a witch threw potions at it, and died
     // there four times.
     const at = mod(int(obs.time?.tick ?? 0) || 0, DAY_TICKS);
-    if (at < SHOT_FROM || at >= SHOT_UNTIL) st.shot_dark = true;
+    if (phase(at) !== "day") st.shot_dark = true;
   }
   // Healed (or unread): a later shot starts over.
   if (!(Number(obs.health ?? Number.NaN) < REST_BELOW)) {
@@ -924,6 +924,9 @@ export const decide = (obs, st, windingDown = false) => {
     st.camp_placed = false;
     st.camp_tried = false;
   }
+  // Shot at by dusk or dark, where it stands: a walk home, to the chest or a wait by a
+  // camp bed would all be in its range.
+  if (st.shot_dark && !windingDown && now !== "day") return step("hole_up", {}, { why: "shot at by night: dug in, out of its range" });
   if (!windingDown && !st.full && now !== "day" && dist(pos, home) > CAMP_FAR) {
     if (st.camp_placed && !st.camp_tried) return step("sleep", {}, { camp: true });
     if (inv.straw_bed && !st.camp_tried) {
@@ -936,8 +939,6 @@ export const decide = (obs, st, windingDown = false) => {
   if (windingDown || now !== "day" || st.full) {
     // A rest dusk cut short is over: the next day's is timed from its own start.
     st.rest_from = null;
-    // Where it stands: a walk home or to the chest would be in its range.
-    if (st.shot_dark && !windingDown) return step("hole_up", {}, { why: "shot at by night: dug in, out of its range" });
     // A full pack is put away even when tonight's putting away is done: a mine has
     // filled it since.
     if (chests && (st.full || !st.stored_tonight)) {
