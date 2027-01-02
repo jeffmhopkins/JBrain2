@@ -314,9 +314,11 @@ describe("Omnibox hold-to-dictate", () => {
   });
 
   it("puts the phone's keyboard away on a tapped Send, and leaves a mouse's box focused", () => {
-    const coarse = vi.spyOn(window, "matchMedia").mockImplementation(
-      (q: string) => ({ matches: q === "(pointer: coarse)" }) as MediaQueryList,
-    );
+    const coarse = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation(
+        (q: string) => ({ matches: q === "(pointer: coarse)" }) as MediaQueryList,
+      );
     render(box());
     const input = composer();
     input.focus();
