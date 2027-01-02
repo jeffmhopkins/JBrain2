@@ -775,11 +775,13 @@ def _late_from(arguments: dict) -> int | str:
 
 
 _WIDGET_RUN = re.compile(
-    r"\bwidget\s+(run|refresh)\b|\b(re)?(run|refresh|redraw|update)\b[^.]{0,40}\bwidget\b",
+    # Not "update": "update the budget widget figures" is ordinary English, not a widget run.
+    r"\bwidget\s+(run|refresh)\b|\b(re)?(run|refresh|redraw)\b[^.]{0,40}\bwidget\b",
     re.I,
 )
 _CHAINED = re.compile(
-    r"\b(book|set|schedule|queue)\b[^.]{0,40}\b(next|another|again|following)\b"
+    r"\b(book|set|schedule|queue|plan)\b[^.]{0,40}\b(next|another|again|following|one more"
+    r"|follow-?up)\b"
     r"|\bfuture[_ ]task\s+set\b|\bnext\s+block\b",
     re.I,
 )

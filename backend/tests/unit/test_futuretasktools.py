@@ -506,6 +506,9 @@ async def test_one_turn_that_hits_one_limit_again_shows_one_card_not_several() -
         # One run that reports back stays a future task's job.
         ("Run the snow widget once and tell Jeff what it says", False, False),
         ("Check the renewal price", True, False),
+        ("Update the budget widget figures in my notes", True, False),
+        ("Update me on widget sales", True, False),
+        ("Rerun the snow widget and then book a follow-up", False, True),
     ],
 )
 def test_a_widget_rerun_on_a_cadence_is_spotted(text: str, repeats: bool, refused: bool) -> None:

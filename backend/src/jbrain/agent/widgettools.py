@@ -57,6 +57,7 @@ from jbrain.agent.watches import (
 )
 from jbrain.agent.widgetcontrols import (
     CONTROLS_FILE,
+    NOW_SLOT,
     ControlError,
     actions_of,
     effective_values,
@@ -225,7 +226,7 @@ def approval_view(
 
 def _now_note(sources: tuple[Source, ...]) -> str:
     """Said outright on the save, so Dave need not reason out whether `{now}` is filled."""
-    named = [s.name for s in sources if "{now}" in s.url]
+    named = [s.name for s in sources if f"{{{NOW_SLOT}}}" in s.url]
     if not named:
         return ""
     return (
